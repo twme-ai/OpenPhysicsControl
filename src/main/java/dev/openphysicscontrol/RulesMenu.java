@@ -18,6 +18,7 @@ import java.util.Map;
 public final class RulesMenu implements InventoryHolder {
     private static final int CATEGORY_MENU_SIZE = 27;
     private static final int MAX_CONTENT_ROWS = 5;
+    static final int FREEZE_SLOT = 26;
 
     private final OpenPhysicsControlPlugin plugin;
     private final World world;
@@ -44,6 +45,7 @@ public final class RulesMenu implements InventoryHolder {
                 "world", world.getName()));
             this.inventory = plugin.getServer().createInventory(this, CATEGORY_MENU_SIZE, title);
             populateCategories();
+            refreshFreeze();
             return;
         }
 
@@ -70,6 +72,13 @@ public final class RulesMenu implements InventoryHolder {
         if (selectedGroup != null) {
             this.viewer.openInventory(new RulesMenu(
                 this.plugin, this.viewer, this.world, selectedGroup).getInventory());
+            return;
+        }
+        if (this.group == null && rawSlot == FREEZE_SLOT) {
+            if (!this.plugin.ensureCanEditWorld(this.viewer, this.world)) return;
+            this.plugin.setFrozen(this.viewer, this.world, null);
+            populateCategories();
+            refreshFreeze();
             return;
         }
         if (rawSlot == this.backSlot) {
@@ -115,8 +124,24 @@ public final class RulesMenu implements InventoryHolder {
         this.inventory.setItem(slot, item);
     }
 
+    private void refreshFreeze() {
+        boolean frozen = this.plugin.rules().frozen(this.world);
+        ItemStack item = new ItemStack(frozen ? Material.BLUE_ICE : Material.ICE);
+        ItemMeta meta = item.getItemMeta();
+        if (meta == null) return;
+        this.plugin.messages().name(meta, this.viewer, frozen ? "menu-freeze-on" : "menu-freeze-off", Map.of());
+        meta.setLore(List.of(
+            this.plugin.messages().render(this.viewer, "menu-freeze-description", Map.of()),
+            this.plugin.messages().render(this.viewer, frozen ? "click-unfreeze" : "click-freeze", Map.of())));
+        meta.addItemFlags(ItemFlag.values());
+        meta.setEnchantmentGlintOverride(frozen);
+        item.setItemMeta(meta);
+        this.inventory.setItem(FREEZE_SLOT, item);
+    }
+
     private void refreshRule(int slot, Rule rule) {
-        boolean enabled = this.plugin.rules().enabled(this.world, rule);
+        // Show the rule's own value; a freeze is reported separately so thawing is predictable.
+        boolean enabled = this.plugin.rules().configured(this.world, rule);
         ItemStack item = new ItemStack(rule.icon());
         ItemMeta meta = item.getItemMeta();
         if (meta == null) return;
@@ -127,6 +152,9 @@ public final class RulesMenu implements InventoryHolder {
         if (overrides > 0) {
             lore.add(this.plugin.messages().render(this.viewer, "menu-material-overrides", Map.of(
                 "count", Integer.toString(overrides))));
+        }
+        if (rule.freezable() && this.plugin.rules().frozen(this.world)) {
+            lore.add(this.plugin.messages().render(this.viewer, "menu-rule-frozen", Map.of()));
         }
         lore.add(this.plugin.messages().render(this.viewer, enabled ? "click-stop" : "click-resume", Map.of()));
         meta.setLore(lore);

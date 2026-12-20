@@ -29,6 +29,7 @@ public final class OpenPhysicsControlPlugin extends JavaPlugin implements Listen
     private Messages messages;
     private RuleStore rules;
     private PhysicsDebugger debugger;
+    private AxiomWorldFreeze axiom;
 
     @Override
     public void onEnable() {
@@ -41,6 +42,7 @@ public final class OpenPhysicsControlPlugin extends JavaPlugin implements Listen
         this.debugger = new PhysicsDebugger(this.messages);
         this.getServer().getPluginManager().registerEvents(new PhysicsEvents(this, this.rules, this.debugger), this);
         DynamicEntityListeners.register(this, this.rules, this.debugger);
+        this.axiom = AxiomWorldFreeze.registerIfPresent(this);
     }
 
     public RuleStore rules() {
@@ -60,6 +62,8 @@ public final class OpenPhysicsControlPlugin extends JavaPlugin implements Listen
             case "language", "lang" -> language(sender, args);
             case "reload" -> reload(sender);
             case "debug" -> debug(sender, args);
+            case "freeze" -> freeze(sender, args, Boolean.TRUE);
+            case "unfreeze", "thaw" -> freeze(sender, args, Boolean.FALSE);
             default -> openMenu(sender);
         };
     }
@@ -124,6 +128,46 @@ public final class OpenPhysicsControlPlugin extends JavaPlugin implements Listen
         return true;
     }
 
+    private boolean freeze(CommandSender sender, String[] args, Boolean requested) {
+        if (!hasAnyWorldEditPermission(sender)) {
+            this.messages.send(sender, "no-permission");
+            return true;
+        }
+        World world;
+        if (args.length >= 2) {
+            world = this.getServer().getWorld(args[1]);
+        } else if (sender instanceof Player player) {
+            world = player.getWorld();
+        } else {
+            return false;
+        }
+        if (world == null) {
+            this.messages.send(sender, "world-not-found", Map.of("world", args.length >= 2 ? args[1] : "?"));
+            return true;
+        }
+        if (!ensureCanEditWorld(sender, world)) return true;
+        setFrozen(sender, world, requested);
+        return true;
+    }
+
+    /** Freezes or thaws {@code world} after the caller checked permission, then tells the sender and Axiom. */
+    boolean setFrozen(CommandSender sender, World world, Boolean requested) {
+        boolean frozen = applyFrozen(sender, world, requested);
+        if (this.axiom != null) this.axiom.sync(world);
+        return frozen;
+    }
+
+    /** For a change made in Axiom's World Properties window, which syncs the checkbox itself. */
+    void setFrozenFromAxiom(Player player, World world, boolean requested) {
+        applyFrozen(player, world, requested);
+    }
+
+    private boolean applyFrozen(CommandSender sender, World world, Boolean requested) {
+        boolean frozen = this.rules.setFrozen(world, requested);
+        this.messages.send(sender, frozen ? "world-frozen" : "world-unfrozen", Map.of("world", world.getName()));
+        return frozen;
+    }
+
     private boolean setRuleEverywhere(CommandSender sender, Rule rule, Boolean requested) {
         if (!sender.isOp() && !sender.hasPermission(SET_PERMISSION)) {
             this.messages.send(sender, "no-permission");
@@ -173,6 +217,9 @@ public final class OpenPhysicsControlPlugin extends JavaPlugin implements Listen
                 "world", player.getWorld().getName(),
                 "state", this.messages.plain(sender, enabled ? "state-on" : "state-off")
             ));
+        }
+        if (sender instanceof Player player && this.rules.frozen(player.getWorld())) {
+            this.messages.send(sender, "debug-world-frozen", Map.of("world", player.getWorld().getName()));
         }
         return true;
     }
@@ -268,6 +315,9 @@ public final class OpenPhysicsControlPlugin extends JavaPlugin implements Listen
         }
         this.locales.reload();
         this.rules.reload();
+        if (this.axiom != null) {
+            for (World world : this.getServer().getWorlds()) this.axiom.sync(world);
+        }
         this.messages.send(sender, "reloaded");
         return true;
     }
@@ -276,7 +326,7 @@ public final class OpenPhysicsControlPlugin extends JavaPlugin implements Listen
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         List<String> options = new ArrayList<>();
         if (args.length == 1) {
-            options.addAll(List.of("set", "material", "language", "reload", "debug"));
+            options.addAll(List.of("set", "material", "freeze", "unfreeze", "language", "reload", "debug"));
         } else if (args.length == 2 && args[0].equalsIgnoreCase("set")) {
             for (Rule rule : Rule.values()) options.add(rule.key());
         } else if (args.length == 3 && args[0].equalsIgnoreCase("set")) {
@@ -284,6 +334,9 @@ public final class OpenPhysicsControlPlugin extends JavaPlugin implements Listen
         } else if (args.length == 4 && args[0].equalsIgnoreCase("set")) {
             addEditableWorlds(sender, options);
             if (sender.isOp() || sender.hasPermission(SET_PERMISSION)) options.add(ALL_WORLDS);
+        } else if (args.length == 2 && (args[0].equalsIgnoreCase("freeze") || args[0].equalsIgnoreCase("unfreeze")
+            || args[0].equalsIgnoreCase("thaw"))) {
+            addEditableWorlds(sender, options);
         } else if (args.length == 2 && args[0].equalsIgnoreCase("debug")) {
             options.addAll(List.of("on", "off"));
             for (Rule rule : Rule.values()) options.add(rule.key());

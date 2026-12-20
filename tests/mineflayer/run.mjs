@@ -324,8 +324,15 @@ async function testLocalizedMenu () {
   await delay(300)
   assert.match(windowTitle(categoryMenu), /物理分類/)
   assert.equal(categoryMenu.inventoryStart, 27, 'category menu is not three rows')
-  assert.deepEqual(occupiedSlots(categoryMenu), [3, 4, 5, 11, 12, 13, 14, 15, 22],
-    'categories do not use the expected three-row layout')
+  assert.deepEqual(occupiedSlots(categoryMenu), [3, 4, 5, 11, 12, 13, 14, 15, 22, 26],
+    'categories and the freeze button do not use the expected three-row layout')
+  assert.match(itemText(categoryMenu.slots[26]), /凍結世界物理/)
+  await bot.clickWindow(26, 0, 0)
+  await delay(400)
+  assert.match(itemText(categoryMenu.slots[26]), /世界物理已凍結/, 'freeze button did not freeze the world')
+  await bot.clickWindow(26, 0, 0)
+  await delay(400)
+  assert.match(itemText(categoryMenu.slots[26]), /凍結世界物理/, 'freeze button did not unfreeze the world')
   assert.match(itemText(categoryMenu.slots[3]), /運作中/)
   assert.match(itemText(categoryMenu.slots[3]), /已停止/)
 
@@ -417,7 +424,7 @@ async function testLocalizedMenu () {
     categoryMenu = await returnPromise
     await delay(250)
     assert.match(windowTitle(categoryMenu), /物理分類/)
-    assert.deepEqual(occupiedSlots(categoryMenu), [3, 4, 5, 11, 12, 13, 14, 15, 22])
+    assert.deepEqual(occupiedSlots(categoryMenu), [3, 4, 5, 11, 12, 13, 14, 15, 22, 26])
   }
 
   bot.chat('/pc language auto')
@@ -434,6 +441,36 @@ async function testGravity () {
   await delay(1200)
   await expectNotBlock([2, 105, 0], 'sand', 'gravity on')
   console.log('PASS gravity')
+}
+
+async function testWorldFreeze () {
+  // A trapdoor opened by hand uses no redstone, which the freeze stops like any other physics.
+  const trapdoor = [6, 101, 3]
+  await commands(
+    'opc set gravity on world',
+    'opc set player-block-interactions on world',
+    'opc freeze world',
+    'setblock 6 100 3 minecraft:stone',
+    'setblock 6 101 3 minecraft:oak_trapdoor[open=false]',
+    'setblock 5 105 0 minecraft:sand'
+  )
+  await delay(1200)
+  await expectBlock([5, 105, 0], 'sand', 'frozen world gravity')
+  const frozenFile = await readFile(join(serverDirectory, 'plugins/OpenPhysicsControl/worlds/world.yml'), 'utf8')
+  assert.match(frozenFile, /^frozen: true$/m, 'freeze was not saved to the world file')
+  assert.match(frozenFile, /^gravity: true$/m, 'freezing rewrote the gravity rule value')
+  await useBlock(trapdoor)
+  await delay(400)
+  assert.equal(String((await block(...trapdoor)).getProperties().open), 'true',
+    'frozen world must still let players open trapdoors')
+
+  await commands('opc unfreeze world', 'setblock 5 105 0 air', 'setblock 5 105 0 minecraft:sand')
+  await delay(1200)
+  await expectNotBlock([5, 105, 0], 'sand', 'unfrozen world gravity')
+  const thawedFile = await readFile(join(serverDirectory, 'plugins/OpenPhysicsControl/worlds/world.yml'), 'utf8')
+  assert.doesNotMatch(thawedFile, /^frozen:/m, 'unfreeze left the frozen flag in the world file')
+  await commands('setblock 6 101 3 air', 'setblock 6 100 3 air')
+  console.log('PASS world freeze keeps rule values, spares player interactions, and thaws')
 }
 
 async function testMaterialOverrides () {
@@ -1367,6 +1404,7 @@ async function start () {
   const suite = [
     testLocalizedMenu,
     testGravity,
+    testWorldFreeze,
     testMaterialOverrides,
     testPlacedBlockConnections,
     testPlayerBlockInteractions,

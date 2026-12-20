@@ -23,6 +23,7 @@ import java.util.function.Predicate;
 
 public final class RuleStore {
     private static final String DEFAULTS_RESOURCE = "default-rules.yml";
+    static final String FROZEN_PATH = "frozen";
     private static final String INVALID_FILE_CHARACTERS = "\\/:*?\"<>|%";
     private static final char[] HEX = "0123456789ABCDEF".toCharArray();
     private static final Set<String> WINDOWS_RESERVED_NAMES = Set.of(
@@ -34,6 +35,7 @@ public final class RuleStore {
     private final JavaPlugin plugin;
     private final Map<UUID, Map<Rule, Boolean>> states = new ConcurrentHashMap<>();
     private final Map<UUID, Map<Rule, Map<Material, Boolean>>> materialStates = new ConcurrentHashMap<>();
+    private final Set<UUID> frozenWorlds = ConcurrentHashMap.newKeySet();
     private volatile Map<Rule, Boolean> defaults = allDefaults();
     private volatile Map<Rule, Map<Material, Boolean>> materialDefaults = Map.of();
 
@@ -47,6 +49,7 @@ public final class RuleStore {
         this.materialDefaults = loadedDefaults.materialOverrides();
         this.states.clear();
         this.materialStates.clear();
+        this.frozenWorlds.clear();
         for (World world : this.plugin.getServer().getWorlds()) load(world);
     }
 
@@ -70,6 +73,11 @@ public final class RuleStore {
             }
         }
         this.states.put(world.getUID(), Collections.unmodifiableMap(values));
+        if (yaml.getBoolean(FROZEN_PATH, false)) {
+            this.frozenWorlds.add(world.getUID());
+        } else {
+            this.frozenWorlds.remove(world.getUID());
+        }
         this.materialStates.put(world.getUID(), mergeMaterialOverrides(
             this.materialDefaults, parseMaterialOverrides(yaml, "material-overrides", this.plugin.getLogger()::warning,
                 Material::isBlock)));
@@ -79,9 +87,17 @@ public final class RuleStore {
     public void unload(World world) {
         this.states.remove(world.getUID());
         this.materialStates.remove(world.getUID());
+        this.frozenWorlds.remove(world.getUID());
     }
 
+    /** The effective state: a frozen world stops every {@link Rule#freezable() freezable} rule. */
     public boolean enabled(World world, Rule rule) {
+        if (frozen(world) && rule.freezable()) return false;
+        return configured(world, rule);
+    }
+
+    /** The rule's own value for {@code world}, ignoring a world freeze. */
+    public boolean configured(World world, Rule rule) {
         Map<Rule, Boolean> worldRules = this.states.get(world.getUID());
         if (worldRules == null) {
             load(world);
@@ -93,9 +109,33 @@ public final class RuleStore {
     public boolean enabled(World world, Rule rule, Material material) {
         if (material == null) return enabled(world, rule);
         if (!this.states.containsKey(world.getUID())) load(world);
+        if (frozen(world) && rule.freezable()) return false;
         Map<Material, Boolean> overrides = this.materialStates.getOrDefault(world.getUID(), Map.of()).get(rule);
         if (overrides != null && overrides.containsKey(material)) return overrides.get(material);
         return enabled(world, rule);
+    }
+
+    public boolean frozen(World world) {
+        if (!this.states.containsKey(world.getUID())) load(world);
+        return this.frozenWorlds.contains(world.getUID());
+    }
+
+    /**
+     * Freezes or thaws {@code world}. Rule values and material overrides are left untouched, so thawing
+     * restores exactly what was configured before. A null {@code requested} toggles.
+     */
+    public synchronized boolean setFrozen(World world, Boolean requested) {
+        boolean value = requested == null ? !frozen(world) : requested;
+        if (value) {
+            this.frozenWorlds.add(world.getUID());
+        } else {
+            this.frozenWorlds.remove(world.getUID());
+        }
+        File file = file(world);
+        YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
+        yaml.set(FROZEN_PATH, value ? Boolean.TRUE : null);
+        save(yaml, file);
+        return value;
     }
 
     public int materialOverrideCount(World world, Rule rule) {

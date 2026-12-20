@@ -125,6 +125,18 @@ public enum Rule {
         return this.defaultEnabled;
     }
 
+    /**
+     * Whether a world freeze stops this rule. Excluded: the opt-in projectile cleanup (its "on" removes
+     * things rather than running physics) and controls that only lock players out of using the world.
+     */
+    public boolean freezable() {
+        return switch (this) {
+            case BLOCK_HIT_PROJECTILE_REMOVAL, PLAYER_BLOCK_INTERACTIONS, PLAYER_ENTITY_INTERACTIONS,
+                NATURAL_REGEN -> false;
+            default -> true;
+        };
+    }
+
     public String key() {
         return name().toLowerCase(Locale.ROOT).replace('_', '-');
     }

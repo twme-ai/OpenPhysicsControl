@@ -21,6 +21,8 @@ OpenPhysicsControl 是從零撰寫、採 MIT 授權的 Bukkit 世界物理控制
 /opc set <rule> <on|off|toggle> [world]
 /opc set <rule> <on|off> *
 /opc material <rule> <material> <on|off|toggle|clear> [world]
+/opc freeze [world]
+/opc unfreeze [world]
 /opc language [auto|en|zh_tw]
 /opc debug [on|off|<rule>]
 /opc reload
@@ -33,6 +35,14 @@ OpenPhysicsControl 是從零撰寫、採 MIT 授權的 Bukkit 世界物理控制
 ```text
 /opc set hanging-entity-detachment on *
 ```
+
+### 凍結／解凍世界（支援 Axiom）
+
+`/opc freeze [world]` 會一次停止該世界的物理，`/opc unfreeze [world]` 解凍。凍結是疊加在規則之上的世界旗標，不會改寫任何規則值或材質覆寫，所以解凍後每條規則都回到凍結前的設定；凍結期間仍可在選單或指令調整規則，解凍後生效。狀態寫在世界檔的 `frozen: true`，重新載入與重啟後保留。
+
+凍結會停止全部規則，只保留四項：`player-block-interactions` 與 `player-entity-interactions`（玩家仍能開門、活板門、使用展示框；但紅石已凍結，拉桿與按鈕不會通電）、`natural-regen`（停止回血屬於懲罰而非物理），以及預設關閉的 `block-hit-projectile-removal` 清理選項。`/opc` 分類選單右下角的冰塊按鈕可切換凍結；凍結時，各規則仍顯示自己的值，並標註「世界凍結中，此規則暫停」。權限與 `/opc set` 相同（OP、`openphysicscontrol.set`，或在當下世界擁有 `openphysicscontrol.set.current-world`）。
+
+安裝 [AxiomPaper](https://modrinth.com/plugin/axiom-paper-plugin) 時，Axiom 編輯器的 **World Properties** 視窗會多出「OpenPhysicsControl」分類與「凍結世界物理」勾選框，勾選即凍結、取消即解凍。勾選框與 `/opc freeze`、選單、`/opc reload` 雙向同步。Axiom 端需要 AxiomPaper 的 world property 權限，OpenPhysicsControl 另外檢查上述修改權限，沒有權限的人勾選會被拒絕並還原。勾選框與分類名稱使用伺服器預設語言（`config.yml` 的 `default-language`）。未安裝 AxiomPaper（或在 Spigot 上）時，插件照常運作，只是沒有這個勾選框。
 
 ### 除錯：找出是哪條規則擋住了動作
 

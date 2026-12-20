@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Added a per-world freeze: `/opc freeze [world]` stops every rule except player block/entity interactions, natural regeneration, and the opt-in arrow cleanup, and `/opc unfreeze [world]` thaws. Freezing does not rewrite rule values or material overrides, so thawing restores exactly the previous settings. Stored as `frozen: true` in the world file; the category menu has a freeze button.
+- Added Axiom support: with AxiomPaper installed, Axiom's World Properties window shows an OpenPhysicsControl category with a "Freeze World Physics" checkbox, kept in sync with the command, menu, and `/opc reload`. OpenPhysicsControl's edit permissions are checked and refused changes are reverted on the client. AxiomPaper is a soft dependency compiled against signature stubs that are never packaged (`verifyNoAxiom`).
+
 ## 2.9.0 - 2026-11-08
 
 - Added `/opc set <rule> <on|off> *`, which applies one rule to every loaded world, the saved file of every unloaded world in `worlds/`, and `default-rules.yml` so new worlds follow. `toggle` is refused with `*`, and it requires OP or `openphysicscontrol.set`.
