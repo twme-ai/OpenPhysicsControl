@@ -16,6 +16,8 @@ def serverApi = providers.gradleProperty('serverPlatform').getOrElse('paper') ==
 sourceSets {
     // Test-only Mineflayer helper; never part of the plugin JAR.
     testDriver
+    // Compile-time AxiomPaper signatures; the server provides the real classes and they are never packaged.
+    axiomApi
 }
 
 repositories {
@@ -26,6 +28,8 @@ repositories {
 
 dependencies {
     compileOnly serverApi
+    compileOnly files(sourceSets.axiomApi.output)
+    axiomApiCompileOnly serverApi
     implementation "net.kyori:adventure-text-minimessage:${adventureVersion}"
     implementation "net.kyori:adventure-text-serializer-legacy:${adventureVersion}"
 
@@ -72,6 +76,17 @@ tasks.register('testDriverJar', Jar) {
     destinationDirectory = file("${rootProject.projectDir}/build/test-driver")
     from sourceSets.testDriver.output
 }
+
+tasks.register('verifyNoAxiom') {
+    description = 'Fails if AxiomPaper stub classes leaked into the plugin JAR.'
+    dependsOn shadowJar
+    def jarFile = shadowJar.archiveFile
+    doLast {
+        def leaked = zipTree(jarFile).matching { include 'com/moulberry/**' }.files
+        if (!leaked.isEmpty()) throw new GradleException("AxiomPaper classes must not be packaged: ${leaked*.name}")
+    }
+}
+shadowJar.finalizedBy verifyNoAxiom
 
 jar.enabled = false
 assemble.dependsOn shadowJar

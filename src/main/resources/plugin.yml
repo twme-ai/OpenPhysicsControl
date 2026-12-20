@@ -5,6 +5,7 @@ description: 'Open source per-world physics controls for Bukkit servers'
 api-version: '1.13'
 folia-supported: true
 authors: [OpenPhysicsControl contributors]
+softdepend: [AxiomPaper]
 commands:
   openphysics:
     aliases: [ophysics, opc, pc]

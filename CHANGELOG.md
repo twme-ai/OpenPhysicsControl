@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Added Axiom support for freezing block updates: with AxiomPaper installed, Axiom's World Properties window shows an OpenPhysicsControl category with a "Freeze Updates" checkbox bound to the world's `block-updates` rule (the world-level counterpart of Axiom's No Updates capability). It stays in sync with `/opc set block-updates`, `/opc set ... *`, the category menu and `/opc reload`; OpenPhysicsControl's edit permissions are checked and refused changes are reverted. AxiomPaper is a soft dependency compiled against signature stubs that are never packaged (`verifyNoAxiom`).
+
 ## 2.9.0 - 2026-11-08
 
 - Added `/opc set <rule> <on|off> *`, which applies one rule to every loaded world, the saved file of every unloaded world in `worlds/`, and `default-rules.yml` so new worlds follow. `toggle` is refused with `*`, and it requires OP or `openphysicscontrol.set`.
