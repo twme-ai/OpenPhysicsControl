@@ -16,9 +16,9 @@ import org.bukkit.plugin.Plugin;
 import java.util.List;
 
 /**
- * Mirrors the world's block-updates rule as a "Freeze Updates" checkbox in Axiom's World Properties
- * window when AxiomPaper is installed. It is the world-level counterpart of Axiom's No Updates
- * capability. Only this class touches AxiomPaper types, and it is loaded only after AxiomPaper is found.
+ * Adds a "Freeze Updates" checkbox to Axiom's World Properties window when AxiomPaper is installed.
+ * Checking it stops every freezable physics rule; unchecking closes every physics restriction and
+ * lets them run again. Only this class touches AxiomPaper types, and it is loaded only after AxiomPaper is found.
  */
 final class AxiomFreezeUpdates implements Listener {
     static final String AXIOM_PLUGIN = "AxiomPaper";
@@ -33,7 +33,7 @@ final class AxiomFreezeUpdates implements Listener {
             consoleText("axiom-freeze-updates-property"),
             false,
             WorldPropertyWidgetType.CHECKBOX,
-            world -> !plugin.rules().enabled(world, Rule.BLOCK_UPDATES),
+            world -> plugin.rules().updatesFrozen(world),
             this::update);
     }
 
@@ -61,7 +61,7 @@ final class AxiomFreezeUpdates implements Listener {
     /** Sends the current freeze-updates state to Axiom clients; harmless before Axiom built the world's registry. */
     void sync(World world) {
         try {
-            this.freezeUpdates.setValue(world, !this.plugin.rules().enabled(world, Rule.BLOCK_UPDATES));
+            this.freezeUpdates.setValue(world, this.plugin.rules().updatesFrozen(world));
         } catch (RuntimeException | LinkageError failure) {
             this.plugin.getLogger().warning("Unable to sync the Axiom Freeze Updates checkbox for " + world.getName()
                 + ": " + failure);
@@ -73,7 +73,7 @@ final class AxiomFreezeUpdates implements Listener {
             sync(world);
             return PropertyUpdateResult.CANCEL;
         }
-        this.plugin.setBlockUpdatesFromAxiom(player, world, !frozen);
+        this.plugin.setPhysicsFrozenFromAxiom(player, world, frozen);
         return PropertyUpdateResult.UPDATE_AND_SYNC;
     }
 

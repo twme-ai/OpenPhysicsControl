@@ -280,17 +280,14 @@ public final class OpenPhysicsControlPlugin extends JavaPlugin implements Listen
     }
 
     void syncAxiomRule(World world, Rule rule) {
-        if (rule == Rule.BLOCK_UPDATES && this.axiom != null) this.axiom.sync(world);
+        if (rule.freezable() && this.axiom != null) this.axiom.sync(world);
     }
 
     /** For a change made in Axiom's World Properties window, which syncs the checkbox itself. */
-    void setBlockUpdatesFromAxiom(Player player, World world, boolean enabled) {
-        this.rules.set(world, Rule.BLOCK_UPDATES, enabled);
-        this.messages.send(player, "rule-changed", Map.of(
-            "rule", this.messages.plain(player, Rule.BLOCK_UPDATES.messageKey()),
-            "world", world.getName(),
-            "state", this.messages.plain(player, enabled ? "state-on" : "state-off")
-        ));
+    void setPhysicsFrozenFromAxiom(Player player, World world, boolean frozen) {
+        this.rules.setPhysicsFrozen(world, frozen);
+        this.messages.send(player, frozen ? "axiom-updates-frozen" : "axiom-updates-unfrozen",
+            Map.of("world", world.getName()));
     }
 
     @Override

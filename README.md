@@ -36,9 +36,9 @@ OpenPhysicsControl 是從零撰寫、採 MIT 授權的 Bukkit 世界物理控制
 
 ### Axiom 凍結更新（No Updates）
 
-安裝 [AxiomPaper](https://modrinth.com/plugin/axiom-paper-plugin) 時，Axiom 編輯器的 **World Properties** 視窗會多出「OpenPhysicsControl」分類與「凍結更新」勾選框。勾選會將該世界的 `block-updates`（相鄰方塊更新）規則設為停止，取消則恢復運作；效果對所有玩家有效，等同把 Axiom 的 No Updates（凍結更新）做成世界層級開關。勾選框與 `/opc set block-updates on|off`、`/opc set block-updates ... *`、`/opc` 選單、`/opc reload` 及世界檔雙向同步。
+安裝 [AxiomPaper](https://modrinth.com/plugin/axiom-paper-plugin) 時，Axiom 編輯器的 **World Properties** 視窗會多出「OpenPhysicsControl」分類與「凍結更新」勾選框。它是該世界所有物理規則的總開關：勾選會停止所有可凍結的物理規則（世界檔各規則寫為 `false`）；取消會關閉所有物理限制選項，讓這些規則全部恢復運作（寫回 `true`）。玩家互動（`player-block-interactions`、`player-entity-interactions`）、`natural-regen` 與選用的 `block-hit-projectile-removal` 不在此開關內，材質覆寫也會保留。任何可凍結規則處於停止狀態時勾選框會顯示為勾選；取消勾選即一次關閉全部物理限制。
 
-Axiom 端需要 AxiomPaper 的 world property 權限（`axiom.world.property`），OpenPhysicsControl 另外檢查上述修改權限；沒有權限的人勾選會被拒絕，勾選框也會還原。勾選框與分類名稱使用伺服器預設語言（`config.yml` 的 `default-language`）。`placed-block-connections`、`gravity` 等其他規則不受這個勾選框影響，仍可各自調整。未安裝 AxiomPaper（或在 Spigot 上）時，插件照常運作，只是沒有這個勾選框；AxiomPaper 為選用依賴，建置時以簽章 stub 編譯，`verifyNoAxiom` 會確保 stub 不會被打包進插件 JAR。
+勾選框與 `/opc set <rule> on|off`（任一可凍結規則）、`/opc set <rule> ... *`、`/opc` 選單、`/opc reload` 及世界檔雙向同步。Axiom 端需要 AxiomPaper 的 world property 權限（`axiom.world.property`），OpenPhysicsControl 另外檢查上述修改權限；沒有權限的人勾選會被拒絕，勾選框也會還原。勾選框與分類名稱使用伺服器預設語言（`config.yml` 的 `default-language`）。未安裝 AxiomPaper（或在 Spigot 上）時，插件照常運作，只是沒有這個勾選框；AxiomPaper 為選用依賴，建置時以簽章 stub 編譯，`verifyNoAxiom` 會確保 stub 不會被打包進插件 JAR。
 
 ### 除錯：找出是哪條規則擋住了動作
 
