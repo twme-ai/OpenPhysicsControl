@@ -4,6 +4,7 @@ import org.bukkit.World;
 import org.bukkit.Material;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
+import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
@@ -15,6 +16,7 @@ import org.bukkit.event.world.WorldUnloadEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -39,7 +41,7 @@ public final class OpenPhysicsControlPlugin extends JavaPlugin implements Listen
         this.rules = new RuleStore(this);
         this.rules.reload();
         this.getServer().getPluginManager().registerEvents(this, this);
-        this.debugger = new PhysicsDebugger(this.messages);
+        this.debugger = new PhysicsDebugger(this.messages, this.rules, this::canEditWorld);
         this.getServer().getPluginManager().registerEvents(new PhysicsEvents(this, this.rules, this.debugger), this);
         DynamicEntityListeners.register(this, this.rules, this.debugger);
         this.axiom = AxiomFreezeUpdates.registerIfPresent(this);
@@ -58,7 +60,8 @@ public final class OpenPhysicsControlPlugin extends JavaPlugin implements Listen
         if (args.length == 0) return openMenu(sender);
         return switch (args[0].toLowerCase(Locale.ROOT)) {
             case "set" -> setRule(sender, args);
-            case "material", "materials" -> setMaterial(sender, args);
+            case "material", "materials" -> setOverride(sender, args, this.rules.materials(), "material", "block");
+            case "entity", "entities" -> setOverride(sender, args, this.rules.entities(), "entity", "entity");
             case "language", "lang" -> language(sender, args);
             case "reload" -> reload(sender);
             case "debug" -> debug(sender, args);
@@ -106,14 +109,14 @@ public final class OpenPhysicsControlPlugin extends JavaPlugin implements Listen
 
         World world;
         if (args.length >= 4) {
-            world = this.getServer().getWorld(args[3]);
+            world = this.getServer().getWorld(worldName(args, 3));
         } else if (sender instanceof Player player) {
             world = player.getWorld();
         } else {
             return false;
         }
         if (world == null) {
-            this.messages.send(sender, "world-not-found", Map.of("world", args.length >= 4 ? args[3] : "?"));
+            this.messages.send(sender, "world-not-found", Map.of("world", worldName(args, 3)));
             return true;
         }
         if (!ensureCanEditWorld(sender, world)) return true;
@@ -123,7 +126,8 @@ public final class OpenPhysicsControlPlugin extends JavaPlugin implements Listen
             "rule", this.messages.plain(sender, rule.messageKey()),
             "world", world.getName(),
             "state", this.messages.plain(sender, enabled ? "state-on" : "state-off")
-        ));
+        ), List.of(new Messages.Button(enabled ? "button-stop" : "button-resume",
+            Commands.set(rule, !enabled, world.getName()))));
         return true;
     }
 
@@ -181,7 +185,9 @@ public final class OpenPhysicsControlPlugin extends JavaPlugin implements Listen
         return true;
     }
 
-    private boolean setMaterial(CommandSender sender, String[] args) {
+    /** {@code kind} is both the subcommand and the message prefix; {@code placeholder} names the key in messages. */
+    private <K extends Enum<K>> boolean setOverride(CommandSender sender, String[] args,
+                                                    RuleStore.Overrides<K> overrides, String kind, String placeholder) {
         if (!hasAnyWorldEditPermission(sender)) {
             this.messages.send(sender, "no-permission");
             return true;
@@ -194,52 +200,63 @@ public final class OpenPhysicsControlPlugin extends JavaPlugin implements Listen
             this.messages.send(sender, "rule-not-found", Map.of("rule", args[1]));
             return true;
         }
-        Material material = RuleStore.blockMaterial(args[2]);
-        if (material == null) {
-            this.messages.send(sender, "block-not-found", Map.of("block", args[2]));
+        K key = overrides.parse(args[2]);
+        if (key == null) {
+            this.messages.send(sender, placeholder + "-not-found", Map.of(placeholder, args[2]));
             return true;
         }
         World world;
         if (args.length >= 5) {
-            world = this.getServer().getWorld(args[4]);
+            world = this.getServer().getWorld(worldName(args, 4));
         } else if (sender instanceof Player player) {
             world = player.getWorld();
         } else {
             return false;
         }
         if (world == null) {
-            this.messages.send(sender, "world-not-found", Map.of("world", args.length >= 5 ? args[4] : "?"));
+            this.messages.send(sender, "world-not-found", Map.of("world", worldName(args, 4)));
             return true;
         }
         if (!ensureCanEditWorld(sender, world)) return true;
         String state = args[3].toLowerCase(Locale.ROOT);
         if (state.equals("clear") || state.equals("reset")) {
-            this.rules.clearMaterial(world, rule, material);
-            this.messages.send(sender, "material-override-cleared", Map.of(
+            overrides.set(world, rule, key, null);
+            this.messages.send(sender, kind + "-override-cleared", Map.of(
                 "rule", this.messages.plain(sender, rule.messageKey()),
-                "block", material.name(),
+                placeholder, key.name(),
                 "world", world.getName()
             ));
             return true;
         }
+        Boolean current = overrides.get(world, rule, key);
         Boolean requested = switch (state) {
             case "on", "true", "enable" -> Boolean.TRUE;
             case "off", "false", "disable" -> Boolean.FALSE;
-            case "toggle" -> !this.rules.enabled(world, rule, material);
+            case "toggle" -> !(current != null ? current : this.rules.enabled(world, rule));
             default -> null;
         };
         if (requested == null) {
-            this.messages.send(sender, "invalid-material-state");
+            this.messages.send(sender, "invalid-" + kind + "-state");
             return true;
         }
-        this.rules.setMaterial(world, rule, material, requested);
-        this.messages.send(sender, "material-override-changed", Map.of(
+        overrides.set(world, rule, key, requested);
+        this.messages.send(sender, kind + "-override-changed", Map.of(
             "rule", this.messages.plain(sender, rule.messageKey()),
-            "block", material.name(),
+            placeholder, key.name(),
             "world", world.getName(),
             "state", this.messages.plain(sender, requested ? "state-on" : "state-off")
+        ), List.of(
+            new Messages.Button(requested ? "button-stop" : "button-resume",
+                Commands.override(kind, rule, key, requested ? "off" : "on", world.getName())),
+            new Messages.Button("button-clear-override",
+                Commands.override(kind, rule, key, "clear", world.getName()))
         ));
         return true;
+    }
+
+    /** World names may contain spaces, so everything from {@code index} on belongs to the name. */
+    private static String worldName(String[] args, int index) {
+        return String.join(" ", Arrays.copyOfRange(args, index, args.length));
     }
 
     private boolean language(CommandSender sender, String[] args) {
@@ -294,7 +311,7 @@ public final class OpenPhysicsControlPlugin extends JavaPlugin implements Listen
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         List<String> options = new ArrayList<>();
         if (args.length == 1) {
-            options.addAll(List.of("set", "material", "language", "reload", "debug"));
+            options.addAll(List.of("set", "material", "entity", "language", "reload", "debug"));
         } else if (args.length == 2 && args[0].equalsIgnoreCase("set")) {
             for (Rule rule : Rule.values()) options.add(rule.key());
         } else if (args.length == 3 && args[0].equalsIgnoreCase("set")) {
@@ -305,15 +322,19 @@ public final class OpenPhysicsControlPlugin extends JavaPlugin implements Listen
         } else if (args.length == 2 && args[0].equalsIgnoreCase("debug")) {
             options.addAll(List.of("on", "off"));
             for (Rule rule : Rule.values()) options.add(rule.key());
-        } else if (args.length == 2 && (args[0].equalsIgnoreCase("material") || args[0].equalsIgnoreCase("materials"))) {
+        } else if (args.length == 2 && (isMaterialCommand(args[0]) || isEntityCommand(args[0]))) {
             for (Rule rule : Rule.values()) options.add(rule.key());
-        } else if (args.length == 3 && (args[0].equalsIgnoreCase("material") || args[0].equalsIgnoreCase("materials"))) {
+        } else if (args.length == 3 && isMaterialCommand(args[0])) {
             for (Material material : Material.values()) {
                 if (material.isBlock()) options.add(material.name().toLowerCase(Locale.ROOT));
             }
-        } else if (args.length == 4 && (args[0].equalsIgnoreCase("material") || args[0].equalsIgnoreCase("materials"))) {
+        } else if (args.length == 3 && isEntityCommand(args[0])) {
+            for (EntityType type : EntityType.values()) {
+                if (type != EntityType.UNKNOWN) options.add(type.name().toLowerCase(Locale.ROOT));
+            }
+        } else if (args.length == 4 && (isMaterialCommand(args[0]) || isEntityCommand(args[0]))) {
             options.addAll(List.of("on", "off", "toggle", "clear"));
-        } else if (args.length == 5 && (args[0].equalsIgnoreCase("material") || args[0].equalsIgnoreCase("materials"))) {
+        } else if (args.length == 5 && (isMaterialCommand(args[0]) || isEntityCommand(args[0]))) {
             addEditableWorlds(sender, options);
         } else if (args.length == 2 && (args[0].equalsIgnoreCase("language") || args[0].equalsIgnoreCase("lang"))) {
             options.add("auto");
@@ -322,6 +343,14 @@ public final class OpenPhysicsControlPlugin extends JavaPlugin implements Listen
         String prefix = args.length == 0 ? "" : args[args.length - 1].toLowerCase(Locale.ROOT);
         options.removeIf(option -> !option.toLowerCase(Locale.ROOT).startsWith(prefix));
         return options;
+    }
+
+    private static boolean isMaterialCommand(String name) {
+        return name.equalsIgnoreCase("material") || name.equalsIgnoreCase("materials");
+    }
+
+    private static boolean isEntityCommand(String name) {
+        return name.equalsIgnoreCase("entity") || name.equalsIgnoreCase("entities");
     }
 
     boolean ensureCanEditWorld(CommandSender sender, World world) {

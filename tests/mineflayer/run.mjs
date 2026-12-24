@@ -549,7 +549,15 @@ async function testPlayerEntityInteractions () {
   await delay(500)
   assert.equal(bot.vehicle ?? null, null, 'player entity interactions off: player mounted a minecart')
 
-  await commands('opc set player-entity-interactions on world')
+  // Mounting twice stalls the bridged client, so the entity override is tested by refusing the only mount.
+  await commands('opc set player-entity-interactions on world',
+    'opc entity player-entity-interactions minecart off world')
+  minecart = nearbyEntities('minecart')[0]
+  await bot.activateEntity(minecart)
+  await delay(500)
+  assert.equal(bot.vehicle ?? null, null, 'minecart entity override off: player mounted a minecart')
+
+  await commands('opc entity player-entity-interactions minecart clear world')
   minecart = nearbyEntities('minecart')[0]
   await bot.activateEntity(minecart)
   await delay(500)
@@ -658,6 +666,109 @@ async function testAllWorldsAndDebug () {
   await disabled
   await commands('opc set gravity on world', 'setblock 2 106 0 air')
   console.log('PASS opc debug traces blocked events')
+}
+
+// Every run_command click event in a chat component, in reading order.
+function clickCommands (component) {
+  if (Array.isArray(component)) return component.flatMap(clickCommands)
+  if (component === null || typeof component !== 'object') return []
+  // Clients since 1.21.5 ignore the older clickEvent/value spelling, so it must not count as a button.
+  const { click_event: click, hover_event: hover, ...rest } = component
+  const own = click?.action === 'run_command' && hover ? [click.command] : []
+  return own.concat(...Object.values(rest).map(clickCommands))
+}
+
+function nextButtons (pattern, timeout = 5000) {
+  return new Promise((resolve, reject) => {
+    const deadline = setTimeout(() => {
+      bot.off('message', inspect)
+      reject(new Error(`Timeout waiting for chat buttons ${pattern}`))
+    }, timeout)
+    const inspect = message => {
+      const buttons = clickCommands(message.json)
+      if (!pattern.test(message.toString()) || buttons.length === 0) return
+      clearTimeout(deadline)
+      bot.off('message', inspect)
+      resolve(buttons)
+    }
+    bot.on('message', inspect)
+  })
+}
+
+async function testClickableDebug () {
+  const rule = 'explosion-block-damage'
+  const allowRule = `/openphysics set ${rule} on world`
+  const allowBlock = `/openphysics material ${rule} stone on world`
+  const allowEntity = `/openphysics entity ${rule} tnt on world`
+  const actions = /Click to allow|點擊放行/
+  const cratered = async () => await serverMatches('unless block 20 99 4 minecraft:stone')
+  async function explode () {
+    // Longer than the one-second throttle, so every explosion is reported.
+    await delay(1100)
+    await commands('fill 16 99 1 24 99 7 minecraft:stone', 'summon minecraft:tnt 20.5 100 4.5 {fuse:1}')
+    await delay(600)
+  }
+  async function click (button, reply) {
+    const buttons = nextButtons(reply)
+    bot.chat(button)
+    return await buttons
+  }
+
+  await commands('op PhysicsBot', 'tp PhysicsBot 0 100 0', `opc set ${rule} off world`)
+  bot.chat(`/opc debug ${rule}`)
+  await delay(300)
+
+  let offered = nextButtons(actions)
+  await explode()
+  assert.deepEqual(await offered, [allowRule, allowBlock, allowEntity], 'a stopped rule must offer every way to allow it')
+  assert.equal(await cratered(), false, 'explosion block damage off: TNT broke the floor')
+
+  let reply = await click(allowEntity, /TNT/)
+  assert.deepEqual(reply, [allowEntity.replace(' on ', ' off '), allowEntity.replace(' on ', ' clear ')])
+  await explode()
+  assert.equal(await cratered(), true, 'clicked entity button: TNT still could not break the floor')
+
+  // An off override outranks the rule and any block override, so only its own button can help.
+  await click(reply[0], /TNT/)
+  await commands(`opc set ${rule} on world`, allowBlock.slice(1))
+  offered = nextButtons(actions)
+  const reason = nextChatMessage(/override=tnt/)
+  await explode()
+  assert.deepEqual(await offered, [allowEntity], 'an entity override must only offer its own button')
+  console.log(`debug trace: ${await reason}`)
+  assert.equal(await cratered(), false, 'entity override off: TNT broke the floor')
+
+  const cleared = nextChatMessage(/Cleared the TNT|實體 TNT 覆寫/)
+  bot.chat(reply[1])
+  await cleared
+  await commands(`opc set ${rule} off world`)
+  await explode()
+  assert.equal(await cratered(), true, 'block override on: TNT could not break stone')
+  await commands(`opc material ${rule} stone clear world`)
+
+  reply = await click(allowRule, /Explosion|爆炸/)
+  assert.deepEqual(reply, [`/openphysics set ${rule} off world`], 'a changed rule must offer the way back')
+  await explode()
+  assert.equal(await cratered(), true, 'clicked rule button: TNT still could not break the floor')
+
+  // Somebody who may watch but not edit gets the trace without buttons.
+  await commands(`opc set ${rule} off world`, 'deop PhysicsBot')
+  let buttons = 0
+  const count = message => { buttons += clickCommands(message.json).length }
+  bot.on('message', count)
+  const traced = nextChatMessage(new RegExp(`\\(${rule}\\)`), 5000)
+  await explode()
+  await traced
+  await delay(300)
+  bot.off('message', count)
+  assert.equal(buttons, 0, 'a viewer without edit permission was offered buttons')
+
+  await commands('op PhysicsBot')
+  bot.chat('/opc debug off')
+  await commands(`opc set ${rule} on world`, 'fill 16 99 1 24 99 7 minecraft:stone')
+  const saved = await readFile(join(serverDirectory, 'plugins/OpenPhysicsControl/worlds/world.yml'), 'utf8')
+  assert.doesNotMatch(saved, /TNT|STONE/, 'cleared overrides were left in the world file')
+  console.log('PASS opc debug buttons switch rules, blocks, and entities')
 }
 
 async function testEntityCollisions () {
@@ -1374,6 +1485,7 @@ async function start () {
     testHangingEntityDetachment,
     testCushionDetachment,
     testAllWorldsAndDebug,
+    testClickableDebug,
     testEntityCollisions,
     testMobConstruction,
     testBlockOriginExplosions,
@@ -1411,11 +1523,11 @@ async function start () {
 async function stop () {
   if (bot) bot.quit('tests complete')
   if (!server || server.exitCode !== null) return
+  const exited = new Promise(resolve => server.once('exit', resolve))
   command('stop')
-  await Promise.race([
-    new Promise(resolve => server.once('exit', resolve)),
-    delay(20000).then(() => server.kill('SIGTERM'))
-  ])
+  const deadline = setTimeout(() => server.kill('SIGTERM'), 20000)
+  await exited
+  clearTimeout(deadline)
 }
 
 try {

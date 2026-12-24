@@ -12,11 +12,17 @@ Evidence codes:
 
 ## Per-material overrides
 
-Every world may retain its existing scalar rule value and add `material-overrides.<rule>.<MATERIAL>: true|false`. The exact Bukkit `Material` override wins over the scalar rule value. World values win over `default-rules.yml`; `clear` removes a world value and returns to the default override or scalar baseline. Unknown or non-block material names are ignored with a server warning.
+Every world may retain its existing scalar rule value and add `material-overrides.<rule>.<MATERIAL>: true|false`. The exact Bukkit `Material` override wins over the scalar rule value, except that an `off` entity override (below) always stops the action. World values win over `default-rules.yml`; `clear` removes a world value and returns to the default override or scalar baseline. Unknown or non-block material names are ignored with a server warning.
 
 For ordinary block events, the filtered material is the block whose old state is changing: this covers gravity, updates, flow, fades, growth, form, fire burn/ignite, redstone, physical interaction, cauldrons, machines, hives, and block-hit projectiles. `BlockSpreadEvent` uses its source block and `StructureGrowEvent` uses its growth-location block. A `fire-damage` override is available only for a concrete block damage source such as magma or a campfire; lava, burning, and melting have no portable block source and use the scalar rule.
 
-Two event surfaces have dedicated behavior. `explosion-block-damage` evaluates every affected block, so a disabled material is protected while other materials may still be destroyed. `pistons` evaluates every moved block: a blocked material cancels the full piston action, because Bukkit cannot safely omit one member of a single movement. World-wide and entity-only rules, including weather, time, spawning, oxygen, damage without a source block, and vehicle collision, intentionally remain scalar.
+Two event surfaces have dedicated behavior. `explosion-block-damage` evaluates every affected block, so a disabled material is protected while other materials may still be destroyed. `pistons` evaluates every moved block: a blocked material cancels the full piston action, because Bukkit cannot safely omit one member of a single movement. World-wide and entity-only rules, including weather, time, spawning, oxygen, damage without a source block, and vehicle collision, have no block to match.
+
+## Per-entity overrides
+
+`entity-overrides.<rule>.<ENTITY_TYPE>: true|false` narrows a rule to exact Bukkit `EntityType` names, with the same storage, defaults, and `clear` behavior. Any `off` override stops the action; otherwise any `on` override allows it; otherwise the scalar value applies.
+
+The matched entity is the one the rule acts on: the subject of an `EntityEvent` (damage, combustion, spawning, transformation, block changes, explosions, projectile launches), the entity of a hanging or vehicle event, the clicked entity of `PlayerInteractEntityEvent`, the player of a physical `PlayerInteractEvent`, and the entity of `EntityBlockFormEvent`. Falling blocks are matched by material instead. Other block events, weather, time, `item-despawn`, `item-merge`, `hunger`, `natural-regen`, and the two-sided `entity-collisions` have no entity to match and ignore entity overrides. (UT for precedence and parsing; MF for `explosion-block-damage` with TNT and `player-entity-interactions` with minecarts.)
 
 ## Blocks and signals
 

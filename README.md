@@ -21,6 +21,7 @@ OpenPhysicsControl 是從零撰寫、採 MIT 授權的 Bukkit 世界物理控制
 /opc set <rule> <on|off|toggle> [world]
 /opc set <rule> <on|off> *
 /opc material <rule> <material> <on|off|toggle|clear> [world]
+/opc entity <rule> <entity> <on|off|toggle|clear> [world]
 /opc language [auto|en|zh_tw]
 /opc debug [on|off|<rule>]
 /opc reload
@@ -36,7 +37,7 @@ OpenPhysicsControl 是從零撰寫、採 MIT 授權的 Bukkit 世界物理控制
 
 ### Axiom 凍結更新（No Updates）
 
-安裝 [AxiomPaper](https://modrinth.com/plugin/axiom-paper-plugin) 時，Axiom 編輯器的 **World Properties** 視窗會多出「OpenPhysicsControl」分類與「凍結更新」勾選框。它是該世界所有物理規則的總開關：勾選會停止所有可凍結的物理規則（世界檔各規則寫為 `false`）；取消會關閉所有物理限制選項，讓這些規則全部恢復運作（寫回 `true`）。玩家互動（`player-block-interactions`、`player-entity-interactions`）、`natural-regen` 與選用的 `block-hit-projectile-removal` 不在此開關內，材質覆寫也會保留。任何可凍結規則處於停止狀態時勾選框會顯示為勾選；取消勾選即一次關閉全部物理限制。
+安裝 [AxiomPaper](https://modrinth.com/plugin/axiom-paper-plugin) 時，Axiom 編輯器的 **World Properties** 視窗會多出「OpenPhysicsControl」分類與「凍結更新」勾選框。它是該世界所有物理規則的總開關：勾選會停止所有可凍結的物理規則（世界檔各規則寫為 `false`）；取消會關閉所有物理限制選項，讓這些規則全部恢復運作（寫回 `true`）。玩家互動（`player-block-interactions`、`player-entity-interactions`）、`natural-regen` 與選用的 `block-hit-projectile-removal` 不在此開關內，方塊材質與實體覆寫也會保留。任何可凍結規則處於停止狀態時勾選框會顯示為勾選；取消勾選即一次關閉全部物理限制。
 
 勾選框與 `/opc set <rule> on|off`（任一可凍結規則）、`/opc set <rule> ... *`、`/opc` 選單、`/opc reload` 及世界檔雙向同步。Axiom 端需要 AxiomPaper 的 world property 權限（`axiom.world.property`），OpenPhysicsControl 另外檢查上述修改權限；沒有權限的人勾選會被拒絕，勾選框也會還原。勾選框與分類名稱使用伺服器預設語言（`config.yml` 的 `default-language`）。未安裝 AxiomPaper（或在 Spigot 上）時，插件照常運作，只是沒有這個勾選框；AxiomPaper 為選用依賴，建置時以簽章 stub 編譯，`verifyNoAxiom` 會確保 stub 不會被打包進插件 JAR。
 
@@ -47,6 +48,18 @@ OpenPhysicsControl 是從零撰寫、採 MIT 授權的 Bukkit 世界物理控制
 ```text
 [OpenPhysicsControl] 已阻擋 展示框、畫與坐墊脫落 (hanging-entity-detachment)｜EntityBreakByEntityEvent｜world 10 101 -4｜cushion cause=ENTITY by=player:Steve
 ```
+
+玩家看到的每則訊息下方會附上可點擊的按鈕，直接在事件發生的世界放行：
+
+```text
+  點擊放行： [整條規則] [方塊 grass_block] [實體 enderman]
+```
+
+- **整條規則**：等同 `/opc set <rule> on <world>`。
+- **方塊**：只放行這種方塊，等同 `/opc material <rule> <material> on <world>`。
+- **實體**：只放行這種實體，等同 `/opc entity <rule> <entity> on <world>`。
+
+只會列出點了真的有效的按鈕：若動作是被方塊或實體覆寫擋住，訊息會標示 `override=<名稱>`，並只提供該覆寫的按鈕。點擊後的回覆附有 **[停止]**／**[恢復]** 與 **[清除覆寫]**，可以立即改回來；直接輸入上述指令也會有相同按鈕。滑鼠移到按鈕上可預覽要執行的指令。按鈕只提供給有權修改該世界的玩家，控制台則只顯示文字。
 
 - `/opc debug`：切換追蹤全部規則。
 - `/opc debug <rule>`：只追蹤一條規則，並顯示該規則在目前世界的狀態。
@@ -96,7 +109,28 @@ material-overrides:
 
 上述範例會停止所有掉落方塊，僅保留沙與紅沙；停止小麥生長但保留其他作物；停止爆炸破壞方塊但仍允許破壞白色羊毛。一般方塊事件會以變化前的方塊為準。活塞則檢查所有被移動的方塊，任何被停止的材質都會取消整次推動；爆炸則逐一從受影響清單保護被停止的材質。天氣、生怪、氧氣與純實體事件沒有方塊主體，仍只採用規則的一鍵基準值。
 
-`player-block-interactions` 也支援方塊材質覆寫，因此可以維持整體玩家互動開啟，只針對 `RESPAWN_ANCHOR`、床、鐵砧、雕紋書櫃等指定方塊停止右鍵操作。`player-entity-interactions` 與 `hanging-entity-detachment` 目前採世界層級開關，不套用方塊材質覆寫。
+`player-block-interactions` 也支援方塊材質覆寫，因此可以維持整體玩家互動開啟，只針對 `RESPAWN_ANCHOR`、床、鐵砧、雕紋書櫃等指定方塊停止右鍵操作。
+
+### 依實體類型細化
+
+以實體為主體的規則可用精確 Bukkit `EntityType` 名稱（例如 `CREEPER`、`ENDERMAN`、`ITEM_FRAME`、`PLAYER`）覆寫，格式與方塊材質覆寫相同，寫在 `entity-overrides`：
+
+```yaml
+mob-griefing: true
+explosion-block-damage: false
+
+entity-overrides:
+  mob-griefing:
+    ENDERMAN: false
+  explosion-block-damage:
+    TNT: true
+```
+
+上述範例只禁止終界使者搬動方塊，並且只讓 TNT 的爆炸破壞方塊。
+
+同時有方塊與實體覆寫時：任一覆寫為 `off` 就停止；否則任一覆寫為 `on` 就放行；都沒有才採用規則本身的值。因此可以放行 TNT，同時用方塊覆寫保護箱子。
+
+比對的是規則作用的實體：受傷、著火、生成或轉化的生物，破壞或踩踏方塊的生物，爆炸的實體，發射的投射物，脫落的展示框或畫，以及玩家右鍵或乘坐的對象。純方塊事件、天氣、`item-despawn`、`item-merge`、`hunger`、`natural-regen`，以及同時涉及兩個實體的 `entity-collisions` 不套用實體覆寫。
 
 ## GitHub Actions
 

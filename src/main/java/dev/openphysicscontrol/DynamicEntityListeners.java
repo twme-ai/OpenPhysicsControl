@@ -122,7 +122,7 @@ final class DynamicEntityListeners implements Listener {
         EventExecutor executor = (ignored, event) -> {
             if (!(event instanceof Cancellable cancellable)) return;
             World world = worldOf.apply(event);
-            if (world != null && !rules.enabled(world, rule)) {
+            if (world != null && rules.blocker(world, rule, null, EventSubjects.entityType(event)) != null) {
                 cancellable.setCancelled(true);
                 debugger.blocked(event, world, rule, null);
             }

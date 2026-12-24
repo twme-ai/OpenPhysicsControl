@@ -112,10 +112,7 @@ public final class PhysicsEvents implements Listener {
     }
 
     private void control(Cancellable event, World world, Rule rule, Material material) {
-        if (rule != null && !this.rules.enabled(world, rule, material)) {
-            event.setCancelled(true);
-            this.debugger.blocked((Event) event, world, rule, material);
-        }
+        if (rule != null && blocked((Event) event, world, rule, material)) event.setCancelled(true);
     }
 
     private void control(Cancellable event, Block block, Rule rule) {
@@ -127,12 +124,12 @@ public final class PhysicsEvents implements Listener {
     }
 
     private boolean disabled(World world, Rule rule, Material material) {
-        return !this.rules.enabled(world, rule, material);
+        return this.rules.blocker(world, rule, material, null) != null;
     }
 
-    /** Like {@link #disabled(World, Rule, Material)}, but reports the stopped event to {@code /opc debug}. */
+    /** Decides for the event's own entity as well, and reports a stopped event to {@code /opc debug}. */
     private boolean blocked(Event event, World world, Rule rule, Material material) {
-        if (!disabled(world, rule, material)) return false;
+        if (this.rules.blocker(world, rule, material, EventSubjects.entityType(event)) == null) return false;
         this.debugger.blocked(event, world, rule, material);
         return true;
     }
@@ -507,8 +504,8 @@ public final class PhysicsEvents implements Listener {
     @EventHandler(ignoreCancelled = true, priority = EventPriority.HIGHEST)
     public void projectileHit(ProjectileHitEvent event) {
         if (event.getHitBlock() == null || !(event.getEntity() instanceof AbstractArrow)) return;
-        if (this.rules.enabled(event.getEntity().getWorld(), Rule.BLOCK_HIT_PROJECTILE_REMOVAL,
-            event.getHitBlock().getType())) {
+        if (this.rules.blocker(event.getEntity().getWorld(), Rule.BLOCK_HIT_PROJECTILE_REMOVAL,
+            event.getHitBlock().getType(), event.getEntityType()) == null) {
             event.getEntity().remove();
         }
     }

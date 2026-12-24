@@ -31,7 +31,18 @@ material-overrides:
     DAMAGED_ANVIL: false
 ```
 
-The broad entity and hanging rules are world-level in this experiment. Entity-type overrides are a possible later extension, but are not implied by the existing material override format.
+Entity and hanging rules are narrowed by entity type in the same way. This keeps item frames in place while paintings may still fall, and lets players board boats but not minecarts:
+
+```yaml
+hanging-entity-detachment: true
+player-entity-interactions: true
+
+entity-overrides:
+  hanging-entity-detachment:
+    ITEM_FRAME: false
+  player-entity-interactions:
+    MINECART: false
+```
 
 To keep both sides of a newly placed fence disconnected while leaving this behavior enabled for other materials:
 

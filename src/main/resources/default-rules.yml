@@ -110,3 +110,12 @@ trial-vaults: true
 #     SAND: true
 #     GRAVEL: false
 material-overrides: {}
+
+# Exact per-entity overrides, using the same format with Bukkit EntityType names.
+# An off (false) block or entity override always stops the action; otherwise an on (true) override allows it.
+# Example:
+# entity-overrides:
+#   mob-griefing:
+#     CREEPER: false
+#     SHEEP: true
+entity-overrides: {}
