@@ -18,6 +18,7 @@ OpenPhysicsControl 是從零撰寫、採 MIT 授權的 Bukkit 世界物理控制
 `/opc` 開啟三列固定位置的物理分類選單，選擇分類後才會顯示該組規則；分類布局延續舊版熟悉的互動、建造、重力與流體、世界、生長區域，並加入機械分類。亦可使用 `/openphysics`、`/ophysics` 或 `/pc`。其他指令：
 
 ```text
+/opc on|off|toggle [world]
 /opc set <rule> <on|off|toggle> [world]
 /opc set <rule> <on|off> *
 /opc material <rule> <material> <on|off|toggle|clear> [world]
@@ -26,6 +27,20 @@ OpenPhysicsControl 是從零撰寫、採 MIT 授權的 Bukkit 世界物理控制
 /opc debug [on|off|<rule>]
 /opc reload
 ```
+
+### 一鍵開關整個世界
+
+`/opc off` 停止目前所在世界的所有物理規則，`/opc on` 全部恢復，`/opc toggle` 切換；加上世界名稱可指定其他世界，控制台必須指定世界。回覆附有反向按鈕，可以直接點回來。
+
+```text
+/opc off
+/opc toggle world_nether
+```
+
+- `toggle` 的判斷：只要有任何一條規則處於停止狀態就全部恢復，全部運作中才會全部停止。
+- 這會**改寫每條規則的值**，因此先前個別關閉的規則在 `on` 之後也會變成運作中，不會自動還原。
+- 不受影響：玩家互動（`player-block-interactions`、`player-entity-interactions`）、`natural-regen`、選用的 `block-hit-projectile-removal`，以及方塊與實體覆寫。
+- 涵蓋範圍與下述 Axiom「凍結更新」勾選框相同，兩者會同步。權限與 `/opc set` 相同。
 
 ### 一次修改所有世界
 
@@ -39,7 +54,7 @@ OpenPhysicsControl 是從零撰寫、採 MIT 授權的 Bukkit 世界物理控制
 
 安裝 [AxiomPaper](https://modrinth.com/plugin/axiom-paper-plugin) 時，Axiom 編輯器的 **World Properties** 視窗會多出「OpenPhysicsControl」分類與「凍結更新」勾選框。它是該世界所有物理規則的總開關：勾選會停止所有可凍結的物理規則（世界檔各規則寫為 `false`）；取消會關閉所有物理限制選項，讓這些規則全部恢復運作（寫回 `true`）。玩家互動（`player-block-interactions`、`player-entity-interactions`）、`natural-regen` 與選用的 `block-hit-projectile-removal` 不在此開關內，方塊材質與實體覆寫也會保留。任何可凍結規則處於停止狀態時勾選框會顯示為勾選；取消勾選即一次關閉全部物理限制。
 
-勾選框與 `/opc set <rule> on|off`（任一可凍結規則）、`/opc set <rule> ... *`、`/opc` 選單、`/opc reload` 及世界檔雙向同步。Axiom 端需要 AxiomPaper 的 world property 權限（`axiom.world.property`），OpenPhysicsControl 另外檢查上述修改權限；沒有權限的人勾選會被拒絕，勾選框也會還原。勾選框與分類名稱使用伺服器預設語言（`config.yml` 的 `default-language`）。未安裝 AxiomPaper（或在 Spigot 上）時，插件照常運作，只是沒有這個勾選框；AxiomPaper 為選用依賴，建置時以簽章 stub 編譯，`verifyNoAxiom` 會確保 stub 不會被打包進插件 JAR。
+勾選框與 `/opc on|off|toggle`、`/opc set <rule> on|off`（任一可凍結規則）、`/opc set <rule> ... *`、`/opc` 選單、`/opc reload` 及世界檔雙向同步。Axiom 端需要 AxiomPaper 的 world property 權限（`axiom.world.property`），OpenPhysicsControl 另外檢查上述修改權限；沒有權限的人勾選會被拒絕，勾選框也會還原。勾選框與分類名稱使用伺服器預設語言（`config.yml` 的 `default-language`）。未安裝 AxiomPaper（或在 Spigot 上）時，插件照常運作，只是沒有這個勾選框；AxiomPaper 為選用依賴，建置時以簽章 stub 編譯，`verifyNoAxiom` 會確保 stub 不會被打包進插件 JAR。
 
 ### 除錯：找出是哪條規則擋住了動作
 

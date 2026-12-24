@@ -73,7 +73,7 @@ final class AxiomFreezeUpdates implements Listener {
             sync(world);
             return PropertyUpdateResult.CANCEL;
         }
-        this.plugin.setPhysicsFrozenFromAxiom(player, world, frozen);
+        this.plugin.setPhysicsFrozen(player, world, frozen);
         return PropertyUpdateResult.UPDATE_AND_SYNC;
     }
 

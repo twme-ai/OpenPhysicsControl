@@ -771,6 +771,69 @@ async function testClickableDebug () {
   console.log('PASS opc debug buttons switch rules, blocks, and entities')
 }
 
+async function testWorldSwitch () {
+  // The rules the switch leaves alone, and therefore must keep whatever value they had.
+  const untouched = ['player-block-interactions', 'player-entity-interactions', 'natural-regen',
+    'block-hit-projectile-removal']
+  const rulesOf = async world => {
+    const text = await readFile(join(serverDirectory, `plugins/OpenPhysicsControl/worlds/${world}.yml`), 'utf8')
+    return new Map([...text.matchAll(/^([a-z-]+): (true|false)$/gm)].map(match => [match[1], match[2] === 'true']))
+  }
+  const switched = (rules, state) => [...rules].every(([rule, value]) => untouched.includes(rule) || value === state)
+  const kept = rules => untouched.map(rule => rules.get(rule))
+  async function run (text, reply) {
+    const buttons = nextButtons(reply)
+    bot.chat(text)
+    return await buttons
+  }
+  const stopped = world => new RegExp(`(Stopped every physics rule in ${world}|已停止 ${world} 的所有)`)
+  const resumed = world => new RegExp(`(Resumed every physics rule in ${world}|已恢復 ${world} 的所有)`)
+
+  await commands('op PhysicsBot', 'tp PhysicsBot 0 100 0')
+  const before = kept(await rulesOf('world'))
+  const nether = await rulesOf('world_nether')
+
+  let buttons = await run('/opc off', stopped('world'))
+  assert.deepEqual(buttons, ['/openphysics on world'], 'a stopped world must offer the way back')
+  let rules = await rulesOf('world')
+  assert.ok(rules.size > 80, `only ${rules.size} rules were found in the world file`)
+  assert.ok(switched(rules, false), 'opc off left a rule of the current world running')
+  assert.deepEqual(kept(rules), before, 'opc off changed a rule outside the switch')
+  assert.deepEqual(await rulesOf('world_nether'), nether, 'opc off changed another world')
+  await commands('setblock 4 106 0 minecraft:sand')
+  await delay(700)
+  await expectBlock([4, 106, 0], 'sand', 'opc off: sand fell')
+
+  buttons = await run(buttons[0], resumed('world'))
+  assert.deepEqual(buttons, ['/openphysics off world'])
+  assert.ok(switched(await rulesOf('world'), true), 'the resume button left a rule stopped')
+  await commands('setblock 5 106 0 minecraft:sand')
+  await delay(1000)
+  await expectNotBlock([5, 106, 0], 'sand', 'opc on: sand stayed in the air')
+
+  await run('/opc toggle', stopped('world'))
+  assert.ok(switched(await rulesOf('world'), false), 'toggle did not stop a running world')
+  await run('/opc toggle', resumed('world'))
+  await commands('opc set gravity off world')
+  await run('/opc toggle', resumed('world'))
+  assert.ok(switched(await rulesOf('world'), true), 'toggle must resume a world with any stopped rule')
+
+  await run('/opc off world_nether', stopped('world_nether'))
+  assert.ok(switched(await rulesOf('world_nether'), false), 'a named world was not switched')
+  assert.ok(switched(await rulesOf('world'), true), 'naming a world also changed the current one')
+  await commands('opc on world_nether')
+  assert.ok(switched(await rulesOf('world_nether'), true), 'the console could not switch a named world')
+
+  await commands('deop PhysicsBot')
+  const refused = nextChatMessage(/do not have permission|沒有權限/)
+  bot.chat('/opc off')
+  await refused
+  await commands('opc off')
+  assert.ok(switched(await rulesOf('world'), true), 'a refused or incomplete command changed the world')
+  await commands('setblock 4 106 0 air', 'fill 4 100 0 5 100 0 air')
+  console.log('PASS opc on|off|toggle switches a whole world')
+}
+
 async function testEntityCollisions () {
   if (!supports('entity-collision-event')) {
     return console.log(`SKIP entity-collisions has no event on Paper ${target.server}`)
@@ -1508,7 +1571,9 @@ async function start () {
     testOxygenDepletion,
     testFireAndFreezeDamage,
     testEntityExplosionPrime,
-    testExplosionDamage
+    testExplosionDamage,
+    // Last, because it rewrites almost every rule.
+    testWorldSwitch
   ]
   // OPC_TEST_ONLY=testGravity,testPistons runs a subset while debugging.
   const only = process.env.OPC_TEST_ONLY?.split(',').map(name => name.trim()).filter(Boolean)

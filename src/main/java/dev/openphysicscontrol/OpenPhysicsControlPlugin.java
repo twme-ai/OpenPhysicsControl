@@ -59,6 +59,7 @@ public final class OpenPhysicsControlPlugin extends JavaPlugin implements Listen
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (args.length == 0) return openMenu(sender);
         return switch (args[0].toLowerCase(Locale.ROOT)) {
+            case "on", "off", "toggle" -> switchWorld(sender, args);
             case "set" -> setRule(sender, args);
             case "material", "materials" -> setOverride(sender, args, this.rules.materials(), "material", "block");
             case "entity", "entities" -> setOverride(sender, args, this.rules.entities(), "entity", "entity");
@@ -79,6 +80,35 @@ public final class OpenPhysicsControlPlugin extends JavaPlugin implements Listen
             return true;
         }
         player.openInventory(new RulesMenu(this, player, player.getWorld()).getInventory());
+        return true;
+    }
+
+    /** Runs or stops every freezable rule of one world at once, like Axiom's Freeze Updates checkbox. */
+    private boolean switchWorld(CommandSender sender, String[] args) {
+        if (!hasAnyWorldEditPermission(sender)) {
+            this.messages.send(sender, "no-permission");
+            return true;
+        }
+        World world;
+        if (args.length >= 2) {
+            world = this.getServer().getWorld(worldName(args, 1));
+        } else if (sender instanceof Player player) {
+            world = player.getWorld();
+        } else {
+            return false;
+        }
+        if (world == null) {
+            this.messages.send(sender, "world-not-found", Map.of("world", worldName(args, 1)));
+            return true;
+        }
+        if (!ensureCanEditWorld(sender, world)) return true;
+        boolean frozen = switch (args[0].toLowerCase(Locale.ROOT)) {
+            case "on" -> false;
+            case "off" -> true;
+            default -> !this.rules.updatesFrozen(world);
+        };
+        setPhysicsFrozen(sender, world, frozen);
+        if (this.axiom != null) this.axiom.sync(world);
         return true;
     }
 
@@ -300,18 +330,22 @@ public final class OpenPhysicsControlPlugin extends JavaPlugin implements Listen
         if (rule.freezable() && this.axiom != null) this.axiom.sync(world);
     }
 
-    /** For a change made in Axiom's World Properties window, which syncs the checkbox itself. */
-    void setPhysicsFrozenFromAxiom(Player player, World world, boolean frozen) {
+    /** Leaves syncing the Axiom checkbox to the caller, because Axiom does that itself for its own changes. */
+    void setPhysicsFrozen(CommandSender sender, World world, boolean frozen) {
         this.rules.setPhysicsFrozen(world, frozen);
-        this.messages.send(player, frozen ? "axiom-updates-frozen" : "axiom-updates-unfrozen",
-            Map.of("world", world.getName()));
+        this.messages.send(sender, frozen ? "world-physics-stopped" : "world-physics-resumed",
+            Map.of("world", world.getName()),
+            List.of(new Messages.Button(frozen ? "button-resume" : "button-stop",
+                Commands.world(frozen, world.getName()))));
     }
 
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         List<String> options = new ArrayList<>();
         if (args.length == 1) {
-            options.addAll(List.of("set", "material", "entity", "language", "reload", "debug"));
+            options.addAll(List.of("on", "off", "toggle", "set", "material", "entity", "language", "reload", "debug"));
+        } else if (args.length == 2 && List.of("on", "off", "toggle").contains(args[0].toLowerCase(Locale.ROOT))) {
+            addEditableWorlds(sender, options);
         } else if (args.length == 2 && args[0].equalsIgnoreCase("set")) {
             for (Rule rule : Rule.values()) options.add(rule.key());
         } else if (args.length == 3 && args[0].equalsIgnoreCase("set")) {

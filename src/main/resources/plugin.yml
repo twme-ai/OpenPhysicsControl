@@ -10,7 +10,7 @@ commands:
   openphysics:
     aliases: [ophysics, opc, pc]
     description: 'Manage world physics rules'
-    usage: '/<command> [set|material|entity|language|reload|debug]'
+    usage: '/<command> [on|off|toggle|set|material|entity|language|reload|debug]'
 permissions:
   openphysicscontrol.menu:
     description: 'Open the physics rules menu for the current world'
