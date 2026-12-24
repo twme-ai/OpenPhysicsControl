@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added a one-step world switch: `/opc on|off|toggle [world]` runs or stops every physics rule of the player's current world or the named one. It covers the same rules as Axiom's Freeze Updates checkbox and keeps it in sync; `toggle` resumes physics when any of those rules is stopped and stops it otherwise. The reply carries a button for the opposite state.
 - `/opc debug` messages are now clickable: each report is followed by buttons that allow the whole rule, only that block type, or only that entity type in the world where it happened. Only buttons that would really let the action through are shown, a report caused by an override names it with `override=`, and viewers without permission to edit that world get no buttons. Right-click reports now show the clicked block or entity as the target and the player as `by=`.
 - Replies to `/opc set`, `/opc material`, and `/opc entity` carry buttons to reverse the change or clear the override.
 - Added per-entity overrides: `/opc entity <rule> <entity> <on|off|toggle|clear> [world]`, stored as `entity-overrides` in world files and `default-rules.yml`. An `off` block or entity override always stops the action; otherwise an `on` override allows it.

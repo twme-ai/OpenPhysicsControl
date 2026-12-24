@@ -10,6 +10,10 @@ final class Commands {
     private Commands() {
     }
 
+    static String world(boolean running, String world) {
+        return ROOT + (running ? "on" : "off") + ' ' + world;
+    }
+
     static String set(Rule rule, boolean enabled, String world) {
         return ROOT + "set " + rule.key() + ' ' + (enabled ? "on" : "off") + ' ' + world;
     }
