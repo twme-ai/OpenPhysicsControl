@@ -125,6 +125,14 @@ public enum Rule {
         return this.defaultEnabled;
     }
 
+    public boolean freezable() {
+        return switch (this) {
+            case BLOCK_HIT_PROJECTILE_REMOVAL, PLAYER_BLOCK_INTERACTIONS, PLAYER_ENTITY_INTERACTIONS,
+                NATURAL_REGEN -> false;
+            default -> true;
+        };
+    }
+
     public String key() {
         return name().toLowerCase(Locale.ROOT).replace('_', '-');
     }

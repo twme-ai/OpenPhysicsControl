@@ -34,6 +34,12 @@ OpenPhysicsControl 是從零撰寫、採 MIT 授權的 Bukkit 世界物理控制
 /opc set hanging-entity-detachment on *
 ```
 
+### Axiom 凍結更新（No Updates）
+
+安裝 [AxiomPaper](https://modrinth.com/plugin/axiom-paper-plugin) 時，Axiom 編輯器的 **World Properties** 視窗會多出「OpenPhysicsControl」分類與「凍結更新」勾選框。它是該世界所有物理規則的總開關：勾選會停止所有可凍結的物理規則（世界檔各規則寫為 `false`）；取消會關閉所有物理限制選項，讓這些規則全部恢復運作（寫回 `true`）。玩家互動（`player-block-interactions`、`player-entity-interactions`）、`natural-regen` 與選用的 `block-hit-projectile-removal` 不在此開關內，材質覆寫也會保留。任何可凍結規則處於停止狀態時勾選框會顯示為勾選；取消勾選即一次關閉全部物理限制。
+
+勾選框與 `/opc set <rule> on|off`（任一可凍結規則）、`/opc set <rule> ... *`、`/opc` 選單、`/opc reload` 及世界檔雙向同步。Axiom 端需要 AxiomPaper 的 world property 權限（`axiom.world.property`），OpenPhysicsControl 另外檢查上述修改權限；沒有權限的人勾選會被拒絕，勾選框也會還原。勾選框與分類名稱使用伺服器預設語言（`config.yml` 的 `default-language`）。未安裝 AxiomPaper（或在 Spigot 上）時，插件照常運作，只是沒有這個勾選框；AxiomPaper 為選用依賴，建置時以簽章 stub 編譯，`verifyNoAxiom` 會確保 stub 不會被打包進插件 JAR。
+
 ### 除錯：找出是哪條規則擋住了動作
 
 `/opc debug` 開啟後，插件每阻擋一個事件，就會即時傳一則訊息給開啟者（玩家或控制台），列出規則名稱與鍵值、事件類別、世界、座標、對象，以及可取得的原因（`cause=`）與觸發者（`by=`）。例如：

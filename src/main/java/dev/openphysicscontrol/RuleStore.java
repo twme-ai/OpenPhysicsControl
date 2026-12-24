@@ -103,6 +103,33 @@ public final class RuleStore {
         return this.materialStates.getOrDefault(world.getUID(), Map.of()).getOrDefault(rule, Map.of()).size();
     }
 
+    /** Stops every freezable rule when {@code frozen}, or resumes every one of them. */
+    public synchronized void setPhysicsFrozen(World world, boolean frozen) {
+        Map<Rule, Boolean> current = this.states.get(world.getUID());
+        if (current == null) {
+            load(world);
+            current = this.states.get(world.getUID());
+        }
+        EnumMap<Rule, Boolean> updated = new EnumMap<>(current);
+        File file = file(world);
+        YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
+        for (Rule rule : Rule.values()) {
+            if (!rule.freezable()) continue;
+            updated.put(rule, !frozen);
+            yaml.set(rule.key(), !frozen);
+        }
+        this.states.put(world.getUID(), Collections.unmodifiableMap(updated));
+        save(yaml, file);
+    }
+
+    /** True when at least one freezable rule is stopped; false when all of them are running. */
+    public boolean updatesFrozen(World world) {
+        for (Rule rule : Rule.values()) {
+            if (rule.freezable() && !enabled(world, rule)) return true;
+        }
+        return false;
+    }
+
     public synchronized boolean set(World world, Rule rule, Boolean requested) {
         Map<Rule, Boolean> current = this.states.get(world.getUID());
         if (current == null) {

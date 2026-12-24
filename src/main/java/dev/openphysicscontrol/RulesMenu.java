@@ -81,6 +81,7 @@ public final class RulesMenu implements InventoryHolder {
         if (rule == null) return;
         if (!this.plugin.ensureCanEditWorld(this.viewer, this.world)) return;
         boolean enabled = this.plugin.rules().set(this.world, rule, null);
+        this.plugin.syncAxiomRule(this.world, rule);
         refreshRule(rawSlot, rule);
         this.plugin.messages().send(this.viewer, "rule-changed", Map.of(
             "rule", this.plugin.messages().plain(this.viewer, rule.messageKey()),

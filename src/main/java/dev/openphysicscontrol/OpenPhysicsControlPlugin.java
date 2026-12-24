@@ -29,6 +29,7 @@ public final class OpenPhysicsControlPlugin extends JavaPlugin implements Listen
     private Messages messages;
     private RuleStore rules;
     private PhysicsDebugger debugger;
+    private AxiomFreezeUpdates axiom;
 
     @Override
     public void onEnable() {
@@ -41,6 +42,7 @@ public final class OpenPhysicsControlPlugin extends JavaPlugin implements Listen
         this.debugger = new PhysicsDebugger(this.messages);
         this.getServer().getPluginManager().registerEvents(new PhysicsEvents(this, this.rules, this.debugger), this);
         DynamicEntityListeners.register(this, this.rules, this.debugger);
+        this.axiom = AxiomFreezeUpdates.registerIfPresent(this);
     }
 
     public RuleStore rules() {
@@ -116,6 +118,7 @@ public final class OpenPhysicsControlPlugin extends JavaPlugin implements Listen
         }
         if (!ensureCanEditWorld(sender, world)) return true;
         boolean enabled = this.rules.set(world, rule, requested);
+        syncAxiomRule(world, rule);
         this.messages.send(sender, "rule-changed", Map.of(
             "rule", this.messages.plain(sender, rule.messageKey()),
             "world", world.getName(),
@@ -134,6 +137,7 @@ public final class OpenPhysicsControlPlugin extends JavaPlugin implements Listen
             return true;
         }
         RuleStore.AllWorldsResult result = this.rules.setAll(this.getServer().getWorlds(), rule, requested);
+        for (World world : this.getServer().getWorlds()) syncAxiomRule(world, rule);
         this.messages.send(sender, "all-worlds-rule-changed", Map.of(
             "rule", this.messages.plain(sender, rule.messageKey()),
             "loaded", Integer.toString(result.loadedWorlds()),
@@ -268,8 +272,22 @@ public final class OpenPhysicsControlPlugin extends JavaPlugin implements Listen
         }
         this.locales.reload();
         this.rules.reload();
+        if (this.axiom != null) {
+            for (World world : this.getServer().getWorlds()) this.axiom.sync(world);
+        }
         this.messages.send(sender, "reloaded");
         return true;
+    }
+
+    void syncAxiomRule(World world, Rule rule) {
+        if (rule.freezable() && this.axiom != null) this.axiom.sync(world);
+    }
+
+    /** For a change made in Axiom's World Properties window, which syncs the checkbox itself. */
+    void setPhysicsFrozenFromAxiom(Player player, World world, boolean frozen) {
+        this.rules.setPhysicsFrozen(world, frozen);
+        this.messages.send(player, frozen ? "axiom-updates-frozen" : "axiom-updates-unfrozen",
+            Map.of("world", world.getName()));
     }
 
     @Override
