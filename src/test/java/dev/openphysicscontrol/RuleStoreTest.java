@@ -4,15 +4,20 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.bukkit.Material;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.EntityType;
 
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class RuleStoreTest {
@@ -59,12 +64,40 @@ final class RuleStoreTest {
         yaml.set("material-overrides.crop-growth.BONE_MEAL", true);
         yaml.set("material-overrides.unknown-rule.STONE", true);
 
-        var overrides = RuleStore.parseMaterialOverrides(yaml, "material-overrides",
-            material -> material != Material.BONE_MEAL);
+        var overrides = RuleStore.parseOverrides(yaml, "material-overrides", "non-block material", ignored -> { },
+            input -> RuleStore.blockMaterial(input, material -> material != Material.BONE_MEAL));
         assertEquals(Boolean.TRUE, overrides.get(Rule.GRAVITY).get(Material.SAND));
         assertEquals(Boolean.FALSE, overrides.get(Rule.GRAVITY).get(Material.GRAVEL));
         assertEquals(Boolean.FALSE, overrides.get(Rule.CROP_GROWTH).get(Material.WHEAT));
         assertFalse(overrides.containsKey(Rule.BONE_MEAL));
+    }
+
+    @Test
+    void parsesEntityOverridesAndReportsWhatItIgnores() {
+        YamlConfiguration yaml = new YamlConfiguration();
+        yaml.set("entity-overrides.mob-griefing.creeper", false);
+        yaml.set("entity-overrides.mob-griefing.SHEEP", true);
+        yaml.set("entity-overrides.mob-griefing.UNKNOWN", true);
+        yaml.set("entity-overrides.mob-griefing.ENDERMAN", "sometimes");
+        yaml.set("entity-overrides.no-such-rule.COW", true);
+        List<String> warnings = new ArrayList<>();
+
+        var overrides = RuleStore.parseOverrides(yaml, "entity-overrides", "unknown entity type", warnings::add,
+            RuleStore::entityType);
+        assertEquals(Map.of(Rule.MOB_GRIEFING, Map.of(EntityType.CREEPER, false, EntityType.SHEEP, true)), overrides);
+        assertEquals(3, warnings.size(), warnings.toString());
+    }
+
+    @Test
+    void anOffOverrideAlwaysStopsAndOtherwiseAnOnOverrideAllows() {
+        assertNull(RuleStore.decide(true, null, null));
+        assertEquals(RuleStore.Blocker.RULE, RuleStore.decide(false, null, null));
+        assertNull(RuleStore.decide(false, true, null));
+        assertNull(RuleStore.decide(false, null, true));
+        assertEquals(RuleStore.Blocker.MATERIAL_OVERRIDE, RuleStore.decide(true, false, null));
+        assertEquals(RuleStore.Blocker.MATERIAL_OVERRIDE, RuleStore.decide(true, false, true));
+        assertEquals(RuleStore.Blocker.ENTITY_OVERRIDE, RuleStore.decide(true, true, false));
+        assertEquals(RuleStore.Blocker.ENTITY_OVERRIDE, RuleStore.decide(false, false, false));
     }
 
     @Test

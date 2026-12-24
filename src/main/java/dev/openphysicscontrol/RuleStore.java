@@ -4,6 +4,7 @@ import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.EntityType;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.File;
@@ -13,12 +14,14 @@ import java.nio.file.Files;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 public final class RuleStore {
@@ -33,20 +36,21 @@ public final class RuleStore {
 
     private final JavaPlugin plugin;
     private final Map<UUID, Map<Rule, Boolean>> states = new ConcurrentHashMap<>();
-    private final Map<UUID, Map<Rule, Map<Material, Boolean>>> materialStates = new ConcurrentHashMap<>();
+    private final Overrides<Material> materials = new Overrides<>(
+        "material-overrides", "unknown or non-block material", RuleStore::blockMaterial);
+    private final Overrides<EntityType> entities = new Overrides<>(
+        "entity-overrides", "unknown entity type", RuleStore::entityType);
     private volatile Map<Rule, Boolean> defaults = allDefaults();
-    private volatile Map<Rule, Map<Material, Boolean>> materialDefaults = Map.of();
 
     public RuleStore(JavaPlugin plugin) {
         this.plugin = plugin;
     }
 
     public synchronized void reload() {
-        Defaults loadedDefaults = loadDefaults();
-        this.defaults = loadedDefaults.rules();
-        this.materialDefaults = loadedDefaults.materialOverrides();
+        this.defaults = loadDefaults();
         this.states.clear();
-        this.materialStates.clear();
+        this.materials.states.clear();
+        this.entities.states.clear();
         for (World world : this.plugin.getServer().getWorlds()) load(world);
     }
 
@@ -69,16 +73,17 @@ public final class RuleStore {
                 changed = true;
             }
         }
+        this.materials.load(world, yaml);
+        this.entities.load(world, yaml);
+        // Last, because a present state marks the world as loaded for other region threads.
         this.states.put(world.getUID(), Collections.unmodifiableMap(values));
-        this.materialStates.put(world.getUID(), mergeMaterialOverrides(
-            this.materialDefaults, parseMaterialOverrides(yaml, "material-overrides", this.plugin.getLogger()::warning,
-                Material::isBlock)));
         if (changed) save(yaml, file);
     }
 
     public void unload(World world) {
         this.states.remove(world.getUID());
-        this.materialStates.remove(world.getUID());
+        this.materials.states.remove(world.getUID());
+        this.entities.states.remove(world.getUID());
     }
 
     public boolean enabled(World world, Rule rule) {
@@ -90,17 +95,33 @@ public final class RuleStore {
         return worldRules.getOrDefault(rule, this.defaults.getOrDefault(rule, rule.defaultEnabled()));
     }
 
-    public boolean enabled(World world, Rule rule, Material material) {
-        if (material == null) return enabled(world, rule);
-        if (!this.states.containsKey(world.getUID())) load(world);
-        Map<Material, Boolean> overrides = this.materialStates.getOrDefault(world.getUID(), Map.of()).get(rule);
-        if (overrides != null && overrides.containsKey(material)) return overrides.get(material);
-        return enabled(world, rule);
+    /**
+     * What stops {@code rule} from running for this block and entity, or null when it may run.
+     * Either argument may be null when the event has no such subject.
+     */
+    public Blocker blocker(World world, Rule rule, Material material, EntityType entity) {
+        boolean enabled = enabled(world, rule);
+        return decide(enabled, this.materials.get(world, rule, material), this.entities.get(world, rule, entity));
     }
 
-    public int materialOverrideCount(World world, Rule rule) {
-        if (!this.states.containsKey(world.getUID())) load(world);
-        return this.materialStates.getOrDefault(world.getUID(), Map.of()).getOrDefault(rule, Map.of()).size();
+    /** Any override set to off stops the action, then any override set to on allows it, then the rule decides. */
+    static Blocker decide(boolean ruleEnabled, Boolean materialOverride, Boolean entityOverride) {
+        if (Boolean.FALSE.equals(entityOverride)) return Blocker.ENTITY_OVERRIDE;
+        if (Boolean.FALSE.equals(materialOverride)) return Blocker.MATERIAL_OVERRIDE;
+        if (ruleEnabled || materialOverride != null || entityOverride != null) return null;
+        return Blocker.RULE;
+    }
+
+    public enum Blocker {
+        RULE, MATERIAL_OVERRIDE, ENTITY_OVERRIDE
+    }
+
+    public Overrides<Material> materials() {
+        return this.materials;
+    }
+
+    public Overrides<EntityType> entities() {
+        return this.entities;
     }
 
     /** Stops every freezable rule when {@code frozen}, or resumes every one of them. */
@@ -199,42 +220,72 @@ public final class RuleStore {
     public record AllWorldsResult(int loadedWorlds, int unloadedWorlds) {
     }
 
-    public synchronized boolean setMaterial(World world, Rule rule, Material material, boolean requested) {
-        if (!material.isBlock()) throw new IllegalArgumentException(material + " is not a block material");
-        if (!this.states.containsKey(world.getUID())) load(world);
-        Map<Rule, Map<Material, Boolean>> updated = mutableMaterialOverrides(
-            this.materialStates.getOrDefault(world.getUID(), Map.of()));
-        updated.computeIfAbsent(rule, ignored -> new HashMap<>()).put(material, requested);
-        this.materialStates.put(world.getUID(), freezeMaterialOverrides(updated));
+    /** Per-block or per-entity-type exceptions to a rule's own on/off value. */
+    public final class Overrides<K extends Enum<K>> {
+        private final String section;
+        private final String unknownKey;
+        private final Function<String, K> parser;
+        private final Map<UUID, Map<Rule, Map<K, Boolean>>> states = new ConcurrentHashMap<>();
+        private volatile Map<Rule, Map<K, Boolean>> defaults = Map.of();
 
-        File file = file(world);
-        YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
-        yaml.set(materialPath(rule, material), requested);
-        save(yaml, file);
-        return requested;
-    }
-
-    public synchronized void clearMaterial(World world, Rule rule, Material material) {
-        if (!material.isBlock()) throw new IllegalArgumentException(material + " is not a block material");
-        if (!this.states.containsKey(world.getUID())) load(world);
-        Map<Rule, Map<Material, Boolean>> updated = mutableMaterialOverrides(
-            this.materialStates.getOrDefault(world.getUID(), Map.of()));
-        Map<Material, Boolean> ruleOverrides = updated.get(rule);
-        if (ruleOverrides != null) {
-            ruleOverrides.remove(material);
-            if (ruleOverrides.isEmpty()) updated.remove(rule);
+        private Overrides(String section, String unknownKey, Function<String, K> parser) {
+            this.section = section;
+            this.unknownKey = unknownKey;
+            this.parser = parser;
         }
-        Boolean defaultValue = this.materialDefaults.getOrDefault(rule, Map.of()).get(material);
-        if (defaultValue != null) updated.computeIfAbsent(rule, ignored -> new HashMap<>()).put(material, defaultValue);
-        this.materialStates.put(world.getUID(), freezeMaterialOverrides(updated));
 
-        File file = file(world);
-        YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
-        yaml.set(materialPath(rule, material), null);
-        save(yaml, file);
+        /** The block or entity type called {@code input}, or null when there is none. */
+        public K parse(String input) {
+            return this.parser.apply(input);
+        }
+
+        /** The override for {@code key}, or null when the rule's own value applies. */
+        public Boolean get(World world, Rule rule, K key) {
+            if (key == null) return null;
+            Map<K, Boolean> values = in(world).get(rule);
+            return values == null ? null : values.get(key);
+        }
+
+        public int count(World world, Rule rule) {
+            return in(world).getOrDefault(rule, Map.of()).size();
+        }
+
+        /** Saves an override; a null {@code requested} removes it and returns to the default-rules.yml override. */
+        public void set(World world, Rule rule, K key, Boolean requested) {
+            synchronized (RuleStore.this) {
+                Map<Rule, Map<K, Boolean>> updated = mutableOverrides(in(world));
+                Boolean value = requested != null ? requested : this.defaults.getOrDefault(rule, Map.of()).get(key);
+                Map<K, Boolean> values = updated.computeIfAbsent(rule, ignored -> new HashMap<>());
+                if (value != null) values.put(key, value);
+                else values.remove(key);
+                if (values.isEmpty()) updated.remove(rule);
+                this.states.put(world.getUID(), freezeOverrides(updated));
+
+                File file = file(world);
+                YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
+                yaml.set(this.section + "." + rule.key() + "." + key.name(), requested);
+                save(yaml, file);
+            }
+        }
+
+        private Map<Rule, Map<K, Boolean>> in(World world) {
+            if (!RuleStore.this.states.containsKey(world.getUID())) RuleStore.this.load(world);
+            return this.states.getOrDefault(world.getUID(), Map.of());
+        }
+
+        private void load(World world, YamlConfiguration yaml) {
+            Map<Rule, Map<K, Boolean>> merged = mutableOverrides(this.defaults);
+            parse(yaml).forEach((rule, values) ->
+                merged.computeIfAbsent(rule, ignored -> new HashMap<>()).putAll(values));
+            this.states.put(world.getUID(), freezeOverrides(merged));
+        }
+
+        private Map<Rule, Map<K, Boolean>> parse(YamlConfiguration yaml) {
+            return parseOverrides(yaml, this.section, this.unknownKey, plugin.getLogger()::warning, this.parser);
+        }
     }
 
-    private Defaults loadDefaults() {
+    private Map<Rule, Boolean> loadDefaults() {
         File file = new File(this.plugin.getDataFolder(), DEFAULTS_RESOURCE);
         if (!file.isFile()) this.plugin.saveResource(DEFAULTS_RESOURCE, false);
         YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
@@ -248,65 +299,58 @@ public final class RuleStore {
                 changed = true;
             }
         }
-        if (!yaml.isSet("material-overrides")) {
-            yaml.set("material-overrides", Map.of());
+        for (Overrides<?> overrides : List.of(this.materials, this.entities)) {
+            if (yaml.isSet(overrides.section)) continue;
+            yaml.set(overrides.section, Map.of());
             changed = true;
         }
         if (changed) save(yaml, file);
-        return new Defaults(Collections.unmodifiableMap(values),
-            parseMaterialOverrides(yaml, "material-overrides", this.plugin.getLogger()::warning, Material::isBlock));
+        this.materials.defaults = this.materials.parse(yaml);
+        this.entities.defaults = this.entities.parse(yaml);
+        return Collections.unmodifiableMap(values);
     }
 
-    static Map<Rule, Map<Material, Boolean>> parseMaterialOverrides(YamlConfiguration yaml, String path) {
-        return parseMaterialOverrides(yaml, path, Material::isBlock);
-    }
-
-    static Map<Rule, Map<Material, Boolean>> parseMaterialOverrides(
-        YamlConfiguration yaml, String path, Predicate<Material> isBlock) {
-        return parseMaterialOverrides(yaml, path, ignored -> { }, isBlock);
-    }
-
-    private static Map<Rule, Map<Material, Boolean>> parseMaterialOverrides(
-        YamlConfiguration yaml, String path, Consumer<String> warn, Predicate<Material> isBlock) {
+    static <K> Map<Rule, Map<K, Boolean>> parseOverrides(YamlConfiguration yaml, String path, String unknownKey,
+                                                         Consumer<String> warn, Function<String, K> parser) {
         ConfigurationSection root = yaml.getConfigurationSection(path);
         if (root == null) return Map.of();
-        Map<Rule, Map<Material, Boolean>> parsed = new EnumMap<>(Rule.class);
+        Map<Rule, Map<K, Boolean>> parsed = new EnumMap<>(Rule.class);
         for (String rawRule : root.getKeys(false)) {
             Rule rule;
             try {
                 rule = Rule.parse(rawRule);
             } catch (IllegalArgumentException exception) {
-                warn.accept("Ignoring unknown material override rule '" + rawRule + "' in " + path + ".");
+                warn.accept("Ignoring unknown rule '" + rawRule + "' in " + path + ".");
                 continue;
             }
-            ConfigurationSection materials = root.getConfigurationSection(rawRule);
-            if (materials == null) {
-                warn.accept("Ignoring material overrides for " + rawRule + "; it must be a YAML section.");
+            ConfigurationSection section = root.getConfigurationSection(rawRule);
+            if (section == null) {
+                warn.accept("Ignoring " + path + " for " + rawRule + "; it must be a YAML section.");
                 continue;
             }
-            Map<Material, Boolean> values = new HashMap<>();
-            for (String rawMaterial : materials.getKeys(false)) {
-                Material material = blockMaterial(rawMaterial, isBlock);
-                if (material == null) {
-                    warn.accept("Ignoring unknown or non-block material '" + rawMaterial + "' for " + rawRule + ".");
+            Map<K, Boolean> values = new HashMap<>();
+            for (String rawKey : section.getKeys(false)) {
+                K key = parser.apply(rawKey);
+                if (key == null) {
+                    warn.accept("Ignoring " + unknownKey + " '" + rawKey + "' for " + rawRule + " in " + path + ".");
                     continue;
                 }
-                if (!materials.isBoolean(rawMaterial)) {
-                    warn.accept("Ignoring non-boolean material override " + rawRule + "." + rawMaterial + ".");
+                if (!section.isBoolean(rawKey)) {
+                    warn.accept("Ignoring non-boolean value of " + path + "." + rawRule + "." + rawKey + ".");
                     continue;
                 }
-                values.put(material, materials.getBoolean(rawMaterial));
+                values.put(key, section.getBoolean(rawKey));
             }
             if (!values.isEmpty()) parsed.put(rule, values);
         }
-        return freezeMaterialOverrides(parsed);
+        return freezeOverrides(parsed);
     }
 
     static Material blockMaterial(String input) {
         return blockMaterial(input, Material::isBlock);
     }
 
-    private static Material blockMaterial(String input, Predicate<Material> isBlock) {
+    static Material blockMaterial(String input, Predicate<Material> isBlock) {
         try {
             Material material = Material.valueOf(input.trim().toUpperCase(Locale.ROOT));
             return isBlock.test(material) ? material : null;
@@ -315,34 +359,24 @@ public final class RuleStore {
         }
     }
 
-    private static String materialPath(Rule rule, Material material) {
-        return "material-overrides." + rule.key() + "." + material.name();
+    static EntityType entityType(String input) {
+        try {
+            EntityType type = EntityType.valueOf(input.trim().toUpperCase(Locale.ROOT));
+            return type == EntityType.UNKNOWN ? null : type;
+        } catch (IllegalArgumentException exception) {
+            return null;
+        }
     }
 
-    private static Map<Rule, Map<Material, Boolean>> mergeMaterialOverrides(
-        Map<Rule, Map<Material, Boolean>> base, Map<Rule, Map<Material, Boolean>> overrides) {
-        Map<Rule, Map<Material, Boolean>> merged = mutableMaterialOverrides(base);
-        for (Map.Entry<Rule, Map<Material, Boolean>> entry : overrides.entrySet()) {
-            merged.computeIfAbsent(entry.getKey(), ignored -> new HashMap<>()).putAll(entry.getValue());
-        }
-        return freezeMaterialOverrides(merged);
-    }
-
-    private static Map<Rule, Map<Material, Boolean>> mutableMaterialOverrides(
-        Map<Rule, Map<Material, Boolean>> source) {
-        Map<Rule, Map<Material, Boolean>> copy = new EnumMap<>(Rule.class);
-        for (Map.Entry<Rule, Map<Material, Boolean>> entry : source.entrySet()) {
-            copy.put(entry.getKey(), new HashMap<>(entry.getValue()));
-        }
+    private static <K> Map<Rule, Map<K, Boolean>> mutableOverrides(Map<Rule, Map<K, Boolean>> source) {
+        Map<Rule, Map<K, Boolean>> copy = new EnumMap<>(Rule.class);
+        source.forEach((rule, values) -> copy.put(rule, new HashMap<>(values)));
         return copy;
     }
 
-    private static Map<Rule, Map<Material, Boolean>> freezeMaterialOverrides(
-        Map<Rule, Map<Material, Boolean>> source) {
-        Map<Rule, Map<Material, Boolean>> frozen = new EnumMap<>(Rule.class);
-        for (Map.Entry<Rule, Map<Material, Boolean>> entry : source.entrySet()) {
-            frozen.put(entry.getKey(), Collections.unmodifiableMap(new HashMap<>(entry.getValue())));
-        }
+    private static <K> Map<Rule, Map<K, Boolean>> freezeOverrides(Map<Rule, Map<K, Boolean>> source) {
+        Map<Rule, Map<K, Boolean>> frozen = new EnumMap<>(Rule.class);
+        source.forEach((rule, values) -> frozen.put(rule, Collections.unmodifiableMap(new HashMap<>(values))));
         return Collections.unmodifiableMap(frozen);
     }
 
@@ -465,8 +499,5 @@ public final class RuleStore {
         EnumMap<Rule, Boolean> values = new EnumMap<>(Rule.class);
         for (Rule rule : Rule.values()) values.put(rule, rule.defaultEnabled());
         return Collections.unmodifiableMap(values);
-    }
-
-    private record Defaults(Map<Rule, Boolean> rules, Map<Rule, Map<Material, Boolean>> materialOverrides) {
     }
 }

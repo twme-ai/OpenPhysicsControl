@@ -124,17 +124,19 @@ public final class RulesMenu implements InventoryHolder {
         this.plugin.messages().name(meta, this.viewer, rule.messageKey(), Map.of());
         List<String> lore = new ArrayList<>();
         lore.add(this.plugin.messages().render(this.viewer, enabled ? "menu-state-on" : "menu-state-off", Map.of()));
-        int overrides = this.plugin.rules().materialOverrideCount(this.world, rule);
-        if (overrides > 0) {
-            lore.add(this.plugin.messages().render(this.viewer, "menu-material-overrides", Map.of(
-                "count", Integer.toString(overrides))));
-        }
+        addOverrideCount(lore, "menu-material-overrides", this.plugin.rules().materials().count(this.world, rule));
+        addOverrideCount(lore, "menu-entity-overrides", this.plugin.rules().entities().count(this.world, rule));
         lore.add(this.plugin.messages().render(this.viewer, enabled ? "click-stop" : "click-resume", Map.of()));
         meta.setLore(lore);
         meta.addItemFlags(ItemFlag.values());
         meta.setEnchantmentGlintOverride(enabled);
         item.setItemMeta(meta);
         this.inventory.setItem(slot, item);
+    }
+
+    private void addOverrideCount(List<String> lore, String message, int count) {
+        if (count == 0) return;
+        lore.add(this.plugin.messages().render(this.viewer, message, Map.of("count", Integer.toString(count))));
     }
 
     private void setButton(int slot, Material material, String message, Map<String, String> placeholders) {

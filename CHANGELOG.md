@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `/opc debug` messages are now clickable: each report is followed by buttons that allow the whole rule, only that block type, or only that entity type in the world where it happened. Only buttons that would really let the action through are shown, a report caused by an override names it with `override=`, and viewers without permission to edit that world get no buttons. Right-click reports now show the clicked block or entity as the target and the player as `by=`.
+- Replies to `/opc set`, `/opc material`, and `/opc entity` carry buttons to reverse the change or clear the override.
+- Added per-entity overrides: `/opc entity <rule> <entity> <on|off|toggle|clear> [world]`, stored as `entity-overrides` in world files and `default-rules.yml`. An `off` block or entity override always stops the action; otherwise an `on` override allows it.
+- World names containing spaces now work in `/opc set`, `/opc material`, and `/opc entity`.
 - Added Axiom support for freezing updates: with AxiomPaper installed, Axiom's World Properties window shows an OpenPhysicsControl category with a "Freeze Updates" checkbox that is a master switch over the world's physics rules. Checking it stops every freezable physics rule; unchecking closes every physics restriction and resumes all of those rules. Player interactions, natural regeneration and the opt-in block-hit cleanup stay untouched, as do material overrides. It stays in sync with rule changes (`/opc set <rule>`, `/opc set <rule> ... *`, the category menu) and `/opc reload`; OpenPhysicsControl's edit permissions are checked and refused changes are reverted. AxiomPaper is a soft dependency compiled against signature stubs that are never packaged (`verifyNoAxiom`).
 
 ## 2.9.0 - 2026-11-08

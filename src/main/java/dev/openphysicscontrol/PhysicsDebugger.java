@@ -6,24 +6,32 @@ import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
 import org.bukkit.event.block.BlockEvent;
+import org.bukkit.event.block.EntityBlockFormEvent;
 import org.bukkit.event.entity.EntityEvent;
 import org.bukkit.event.hanging.HangingEvent;
 import org.bukkit.event.player.PlayerEvent;
+import org.bukkit.event.player.PlayerInteractEntityEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.vehicle.VehicleEnterEvent;
 import org.bukkit.event.vehicle.VehicleEvent;
 
 import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiPredicate;
 
 /**
  * Reports every event OpenPhysicsControl blocks to the players (or console) that enabled
- * {@code /opc debug}, so an administrator can see which rule stops an action.
+ * {@code /opc debug}, so an administrator can see which rule stops an action and click to allow it.
  */
 final class PhysicsDebugger {
     static final long REPEAT_INTERVAL_MILLIS = 1000;
@@ -33,10 +41,15 @@ final class PhysicsDebugger {
     private static final ClassValue<Optional<Method>> REMOVER = accessor("getRemover");
 
     private final Messages messages;
+    private final RuleStore rules;
+    private final BiPredicate<CommandSender, World> canEdit;
     private final Map<UUID, Session> sessions = new ConcurrentHashMap<>();
 
-    PhysicsDebugger(Messages messages) {
+    /** {@code canEdit} tells whether a recipient may change a world's rules and is therefore offered buttons. */
+    PhysicsDebugger(Messages messages, RuleStore rules, BiPredicate<CommandSender, World> canEdit) {
         this.messages = messages;
+        this.rules = rules;
+        this.canEdit = canEdit;
     }
 
     /** Starts tracing for {@code sender}; a null {@code filter} traces every rule. */
@@ -59,8 +72,10 @@ final class PhysicsDebugger {
     /** Called only after a rule has decided to stop {@code event}; cheap when nobody is tracing. */
     void blocked(Event event, World world, Rule rule, Material material) {
         if (this.sessions.isEmpty() || rule == null) return;
+        EntityType entity = EventSubjects.entityType(event);
+        RuleStore.Blocker blocker = world == null ? null : this.rules.blocker(world, rule, material, entity);
         Target target = target(event, material);
-        String details = details(event);
+        String details = details(event) + overrideDetail(blocker, material, entity);
         String eventName = event.getEventName();
         String throttleKey = rule.key() + '|' + eventName;
         long now = System.currentTimeMillis();
@@ -81,13 +96,49 @@ final class PhysicsDebugger {
                 "details", details,
                 "suppressed", extra
             ));
+            if (blocker == null || !(recipient instanceof Player) || !this.canEdit.test(recipient, world)) continue;
+            // Growth into empty space reports air, which is only worth offering when an override on air is the cause.
+            Material block = material != null && (blocker == RuleStore.Blocker.MATERIAL_OVERRIDE
+                || material.isBlock() && !material.isAir()) ? material : null;
+            this.messages.send(recipient, "debug-actions", Map.of(),
+                allowButtons(world.getName(), rule, block, entity, blocker));
         }
+    }
+
+    /** Offers only the changes that would really let the blocked action through. */
+    static List<Messages.Button> allowButtons(String world, Rule rule, Material block, EntityType entity,
+                                              RuleStore.Blocker blocker) {
+        List<Messages.Button> buttons = new ArrayList<>();
+        if (blocker == RuleStore.Blocker.RULE) {
+            buttons.add(new Messages.Button("button-allow-rule", Commands.set(rule, true, world)));
+        }
+        if (block != null && blocker != RuleStore.Blocker.ENTITY_OVERRIDE) {
+            buttons.add(new Messages.Button("button-allow-block", Map.of("block", lowerName(block)),
+                Commands.override("material", rule, block, "on", world)));
+        }
+        if (entity != null && blocker != RuleStore.Blocker.MATERIAL_OVERRIDE) {
+            buttons.add(new Messages.Button("button-allow-entity", Map.of("entity", lowerName(entity)),
+                Commands.override("entity", rule, entity, "on", world)));
+        }
+        return buttons;
+    }
+
+    private static String overrideDetail(RuleStore.Blocker blocker, Material material, EntityType entity) {
+        if (blocker == RuleStore.Blocker.MATERIAL_OVERRIDE) return " override=" + lowerName(material);
+        if (blocker == RuleStore.Blocker.ENTITY_OVERRIDE) return " override=" + lowerName(entity);
+        return "";
+    }
+
+    private static String lowerName(Enum<?> value) {
+        return value.name().toLowerCase(Locale.ROOT);
     }
 
     static Target target(Event event, Material material) {
         Block block = null;
         Entity entity = null;
         if (event instanceof BlockEvent blockEvent) block = blockEvent.getBlock();
+        else if (event instanceof PlayerInteractEvent interact) block = interact.getClickedBlock();
+        else if (event instanceof PlayerInteractEntityEvent interact) entity = interact.getRightClicked();
         else if (event instanceof EntityEvent entityEvent) entity = entityEvent.getEntity();
         else if (event instanceof HangingEvent hangingEvent) entity = hangingEvent.getEntity();
         else if (event instanceof VehicleEvent vehicleEvent) entity = vehicleEvent.getVehicle();
@@ -110,9 +161,19 @@ final class PhysicsDebugger {
         StringBuilder details = new StringBuilder();
         Object cause = invoke(CAUSE, event);
         if (cause instanceof Enum<?> value) details.append(" cause=").append(value.name());
-        Object remover = invoke(REMOVER, event);
-        if (remover instanceof Entity entity) details.append(" by=").append(entityName(entity));
+        Entity actor = actor(event);
+        if (actor != null) details.append(" by=").append(entityName(actor));
         return details.toString();
+    }
+
+    /** Who caused the event, when that is somebody other than its target. */
+    private static Entity actor(Event event) {
+        if (event instanceof PlayerInteractEvent || event instanceof PlayerInteractEntityEvent) {
+            return ((PlayerEvent) event).getPlayer();
+        }
+        if (event instanceof EntityBlockFormEvent form) return form.getEntity();
+        if (event instanceof VehicleEnterEvent enter) return enter.getEntered();
+        return invoke(REMOVER, event) instanceof Entity remover ? remover : null;
     }
 
     private static String entityName(Entity entity) {
